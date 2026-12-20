@@ -2,18 +2,10 @@
 Putting the model to use (KDD stage 5): everything the demo app does with a customer
 list, kept out of the Streamlit file so it can be unit-tested (tests/test_scoring.py).
 
-read_customer_file()      parse an uploaded CSV / Excel file, with clear error messages
-validate_customers()      check columns, categories and numbers against the training data
-estimate_monthly_charge() the monthly bill implied by a customer's services
-score_customers()         calibrated churn probability and risk label, riskiest first
-format_probability()      probability as text for the screen
-suggest_actions()         retention ideas linked to the SHAP groups that raise the risk
-expected_call_value()     expected net value of calling one customer
-compare_call_strategies() expected value of calling different parts of the list
-
-The value calculation is only meaningful because the model's probabilities are
-calibrated (stage 04): the sum of the probabilities of the called customers is the
-expected number of real churners among them.
+read_customer_file()   parse an uploaded CSV / Excel file, with clear error messages
+validate_customers()   check columns, categories and numbers against the training data
+score_customers()      calibrated churn probability and risk label, riskiest first
+format_probability()   probability as text for the screen
 """
 from __future__ import annotations
 
@@ -28,13 +20,10 @@ import pandas as pd
 from . import config
 
 MAX_ROWS = 50_000
-INTERNET_ADDONS = ["Online Security", "Online Backup", "Device Protection",
-                   "Tech Support", "Streaming TV", "Streaming Movies"]
-# Attributes the model does not use but a file may contain: Monthly Charges (used for the
-# value estimate; estimated from the services when absent) and the two demographic
-# attributes (kept in the output, never used for scoring).
-OPTIONAL_COLUMNS = ["Monthly Charges"] + config.SENSITIVE_FEATURES
-CHEAP_PLAN_LIMIT = 30.0  # $/month: below this a "cheaper plan" suggestion makes no sense
+INTERNET_ADDONS = config.INTERNET_ADDONS
+# Attributes the model does not use but a file may contain; they are checked and kept in
+# the output, never used for scoring.
+OPTIONAL_COLUMNS = config.COLLINEAR_EXCLUDED_FEATURES + config.SENSITIVE_FEATURES
 
 
 class CustomerFileError(ValueError):
@@ -93,23 +82,6 @@ def read_customer_file(name: str, data: bytes, max_rows: int = MAX_ROWS) -> pd.D
 
 
 # ---------------------------------------------------------------------------
-# Monthly bill from the services
-# ---------------------------------------------------------------------------
-def estimate_monthly_charge(customers) -> np.ndarray | float:
-    """
-    Monthly bill implied by the services (config.SERVICE_PRICES, fitted on the training
-    data: R^2 = 0.999, typical error about $1). Accepts one customer (mapping) or a DataFrame.
-    """
-    if isinstance(customers, pd.DataFrame):
-        total = np.zeros(len(customers))
-        for (col, level), price in config.SERVICE_PRICES.items():
-            total += (customers[col] == level).to_numpy() * price
-        return total
-    return float(sum(price for (col, level), price in config.SERVICE_PRICES.items()
-                     if customers[col] == level))
-
-
-# ---------------------------------------------------------------------------
 # Validation
 # ---------------------------------------------------------------------------
 @dataclass
@@ -146,7 +118,8 @@ def validate_customers(df: pd.DataFrame, options: Mapping[str, object]) -> Valid
     attribute and min / max / median of every numeric one. Column names and category
     values are matched ignoring case, extra spaces and underscores ("tenure_months", "yes").
     The 16 model attributes are required; Monthly Charges, Gender and Senior Citizen are
-    optional (Monthly Charges is estimated from the services when missing).
+    optional. Total Charges may be blank only for a new customer (tenure 0), as in the
+    training data, and is then 0.
     """
     errors, warnings = [], []
     out = df.copy()
@@ -193,29 +166,22 @@ def validate_customers(df: pd.DataFrame, options: Mapping[str, object]) -> Valid
         return values.where(~blank)
 
     tenure = number("Tenure Months", allow_blank=False)
-    monthly = number("Monthly Charges", allow_blank=True)
     total = number("Total Charges", allow_blank=True)
+    monthly = number("Monthly Charges", allow_blank=True) if "Monthly Charges" in out.columns else None
     if errors:
         return ValidationResult(None, errors)
-    out["Tenure Months"] = tenure
-
-    # Monthly Charges is not used by the model; estimate it from the services when absent.
-    estimate = estimate_monthly_charge(out)
-    if "Monthly Charges" not in out.columns:
-        warnings.append("No Monthly Charges column: the monthly bill was estimated from the services "
-                        "(used only for the value estimate, not for the churn score).")
-    elif monthly.isna().any():
-        warnings.append(f"Monthly Charges was empty in {_rows(monthly.isna())}; estimated from the services.")
-    out["Monthly Charges"] = monthly.fillna(pd.Series(estimate, index=out.index))
-
-    # Blank Total Charges: estimate as tenure x monthly bill (0 for new customers).
-    blank_total = total.isna()
+    # Same rule as the data cleaning (src/data.py): a blank total means "not billed yet".
+    blank_total = total.isna() & (tenure != 0)
     if blank_total.any():
-        warnings.append(f"Total Charges was empty in {_rows(blank_total)}; estimated as tenure x monthly charges.")
-    out["Total Charges"] = total.fillna(out["Tenure Months"] * out["Monthly Charges"])
+        return ValidationResult(None, [f"**Total Charges**: empty in {_rows(blank_total)}; it may only be "
+                                       "empty when Tenure Months is 0."])
+    out["Tenure Months"] = tenure
+    out["Total Charges"] = total.fillna(0.0)
+    if monthly is not None:
+        out["Monthly Charges"] = monthly
 
     # Values outside the training range are scored, but the model is extrapolating there.
-    for col in config.ALL_NUMERIC_FEATURES:
+    for col in config.NUMERIC_FEATURES:
         rng = options.get(col)
         if isinstance(rng, Mapping):
             outside = (out[col] < rng["min"]) | (out[col] > rng["max"])
@@ -260,129 +226,3 @@ def format_probability(p: float) -> str:
     if p > 0.99:
         return ">99%"
     return f"{p:.0%}"
-
-
-def suggest_actions(customer: Mapping, drivers: pd.DataFrame, risk_label: str = "High") -> list[str]:
-    """
-    Rule-of-thumb retention ideas linked to the attribute groups that RAISE this customer's risk.
-
-    `drivers` is ChurnExplainer.explain_one(): one row per attribute group with its SHAP
-    contribution. Only groups that push the risk up by at least 10% of this customer's
-    largest effect count, so weak effects do not produce long lists of ideas.
-    Low-risk customers get no call: the offer would mostly go to people who stay anyway.
-    """
-    if risk_label == "Low":
-        return ["Low risk: no call needed. Keep the customer in the regular programme."]
-    largest = drivers["contribution"].abs().max() if len(drivers) else 0.0
-    cutoff = 0.1 * largest
-    raising = set(drivers.loc[drivers["contribution"] > cutoff, "feature"]) if largest > 0 else set()
-    monthly = customer.get("Monthly Charges")
-    monthly = estimate_monthly_charge(customer) if monthly is None or pd.isna(monthly) else float(monthly)
-    ideas = []
-    if "Contract" in raising and customer["Contract"] == "Month-to-month":
-        ideas.append("Offer an incentive to move to a one- or two-year contract.")
-    if "Tenure & total charges" in raising and customer["Tenure Months"] <= 12:
-        ideas.append("Schedule an early-life check-in call; new customers leave most often.")
-    if "Services" in raising:
-        if customer["Internet Service"] == "Fiber optic":
-            ideas.append("Review fibre pricing and service quality for this customer.")
-        missing = [s for s in ("Tech Support", "Online Security")
-                   if customer["Internet Service"] != "No" and customer[s] == "No"]
-        if missing:
-            ideas.append(f"Offer {' / '.join(missing)} at a discount; customers without them churn more often.")
-        if monthly > CHEAP_PLAN_LIMIT:
-            ideas.append("Check whether a cheaper plan fits the customer's actual usage.")
-    if "Payment method" in raising and customer["Payment Method"] == "Electronic check":
-        ideas.append("Encourage automatic payment (bank transfer or credit card).")
-    if not ideas:
-        ideas.append("No specific action suggested by the main risk factors; a general check-in call is enough.")
-    if risk_label == "Medium":
-        ideas.insert(0, "Medium risk: watch list. Use low-cost contact (email or app message) before a call.")
-    return ideas
-
-
-# ---------------------------------------------------------------------------
-# Value of a retention campaign
-# ---------------------------------------------------------------------------
-@dataclass(frozen=True)
-class CampaignAssumptions:
-    """
-    Assumptions of the value estimate. They are NOT results of this project: the
-    defaults are round illustrative numbers for the team to replace with their own.
-
-    call_cost              agent time per customer called ($)
-    offer_cost             cost of the retention offer when it is accepted ($)
-    gross_margin           share of the monthly bill that is profit (0-1)
-    save_rate              share of real churners who accept and then stay (0-1)
-    months_kept            extra months a saved customer stays
-    non_churn_accept_rate  share of customers who would have stayed anyway but still
-                           take the offer when called (0-1): wasted offers
-    """
-    call_cost: float = 15.0
-    offer_cost: float = 60.0
-    gross_margin: float = 0.50
-    save_rate: float = 0.30
-    months_kept: float = 12.0
-    non_churn_accept_rate: float = 0.60
-
-    def __post_init__(self):
-        for name in ("call_cost", "offer_cost", "months_kept"):
-            value = getattr(self, name)
-            if not np.isfinite(value) or value < 0:
-                raise ValueError(f"{name} must be a finite number of 0 or more")
-        for name in ("gross_margin", "save_rate", "non_churn_accept_rate"):
-            value = getattr(self, name)
-            if not np.isfinite(value) or not 0 <= value <= 1:
-                raise ValueError(f"{name} must be between 0 and 1")
-
-
-def expected_call_value(probability, monthly_charges, assumptions: CampaignAssumptions | None = None) -> np.ndarray:
-    """
-    Expected net value of calling each customer with a retention offer:
-
-        EV = p * s * (margin * months * monthly - offer)   a churner is saved
-           - (1 - p) * a * offer                           a stayer takes the offer anyway
-           - call                                          every call costs agent time
-
-    p = calibrated churn probability, s = save rate, a = non-churner acceptance rate.
-    """
-    a = assumptions or CampaignAssumptions()
-    p = np.asarray(probability, dtype=float)
-    m = np.asarray(monthly_charges, dtype=float)
-    if np.any((p < 0) | (p > 1)) or not np.all(np.isfinite(p)):
-        raise ValueError("probabilities must be between 0 and 1")
-    if np.any(m < 0) or not np.all(np.isfinite(m)):
-        raise ValueError("monthly charges must be finite and 0 or more")
-    saved_value = a.gross_margin * a.months_kept * m - a.offer_cost
-    return p * a.save_rate * saved_value - (1 - p) * a.non_churn_accept_rate * a.offer_cost - a.call_cost
-
-
-def compare_call_strategies(scored: pd.DataFrame, assumptions: CampaignAssumptions | None = None) -> pd.DataFrame:
-    """Expected result of four ways to choose whom to call, from calibrated probabilities."""
-    a = assumptions or CampaignAssumptions()
-    p = scored["churn_probability"].to_numpy(dtype=float)
-    monthly = scored["Monthly Charges"].to_numpy(dtype=float)
-    ev = expected_call_value(p, monthly, a)
-    label = scored["risk_label"].to_numpy()
-    plans = {
-        "High risk only (call list)": label == "High",
-        "High and Medium risk": np.isin(label, ["High", "Medium"]),
-        "Everyone on the list": np.ones(len(p), dtype=bool),
-        "Only where the expected value is positive": ev > 0,
-    }
-    rows = []
-    for plan, mask in plans.items():
-        pm, mm = p[mask], monthly[mask]
-        saved = (pm * a.save_rate).sum()
-        offers = saved + ((1 - pm) * a.non_churn_accept_rate).sum()
-        rows.append({
-            "plan": plan,
-            "customers_called": int(mask.sum()),
-            "expected_churners_reached": pm.sum(),
-            "expected_customers_saved": saved,
-            "offers_accepted": offers,
-            "campaign_cost": mask.sum() * a.call_cost + offers * a.offer_cost,
-            "margin_kept": (pm * a.save_rate * a.gross_margin * a.months_kept * mm).sum(),
-            "net_value": ev[mask].sum(),
-        })
-    return pd.DataFrame(rows)

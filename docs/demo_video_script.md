@@ -1,96 +1,73 @@
-# Demo Video Script (about 7 minutes)
+# Demo Video Script (under 5 minutes)
 
-Narrated walkthrough for the demo-video component: about two and a half minutes of slides, then
-four and a half minutes in the app. Every number below comes from the pipeline outputs
-(`reports/test_results.json`, `reports/tables/`, `tools/build_deliverables/whatif.json`). Record at
-1080p. Adjust timings to the length your lecturer requires.
+Narrated walkthrough for the demo video (the guideline asks for **less than 5 minutes**): about
+1 minute 45 seconds on the architecture, then about 3 minutes in the app. Every number comes from
+`reports/test_results.json` and `reports/tables/`. Record at 1080p.
 
 **Before recording**
 
-1. `streamlit run app/streamlit_app.py` and open <http://localhost:8501> (or use the deployed app);
-   score one customer once so the model is cached.
-2. Close notifications; zoom the browser to 110–125% so text is readable in the video.
-3. Decide who speaks each part (suggested split for five speakers below).
+1. Open the deployed app (or `streamlit run app/streamlit_app.py`) and score one customer once so
+   the model is cached.
+2. Close notifications; zoom the browser to 110–125% so text is readable.
+3. Fill in the group number below and decide who speaks each part.
 
 ---
 
-## 0:00 – 0:30 · Problem (Speaker 1, slides 1–2)
+## 0:00 – 0:25 · Problem
 
-> "Hi, we are Group [X]. Our client is the retention team of a telecom company. Last quarter
-> 1,869 of 7,043 customers left, that is 26.5%. The team cannot call
-> everyone, so our question is: **who should they call first?**"
+> "Hi, we are Group ___. Our case is a fictional telecom company: last quarter 1,869 of 7,043
+> customers left, 26.5%. We built a data mining system that predicts which customers will churn,
+> gives a calibrated probability, and explains each prediction."
 
-## 0:30 – 1:10 · Data and approach (Speaker 2, slides 3–4)
+## 0:25 – 1:05 · Data and pipeline (KDD)
 
-> "We used the IBM Telco Customer Churn sample data and followed the KDD process. We removed
-> identifiers, location fields and four columns that leak the answer, such as the churn score.
-> We also left out the monthly bill, because it is just the sum of the service prices, and gender
-> and senior status, which added nothing measurable. That leaves 16 attributes. In the data,
-> month-to-month customers and customers in their first months churn the most."
+> "We followed the KDD process. We removed IDs, location fields and four columns that leak the
+> answer, like the churn score. We also dropped the monthly bill, because the services explain it
+> almost perfectly, R-squared 0.999, and we kept gender and senior status out of the model and used
+> them only for a fairness check. We engineered two features inside the pipeline: the number of
+> add-ons and whether the customer is new. Then we split the data 60, 20, 20: training for model
+> comparison, validation for calibration and the threshold, and a test set we scored only once."
 
-## 1:10 – 1:50 · How we judge and select models (Speaker 3, slides 5–7)
+## 1:05 – 1:45 · Models and results
 
-> "Accuracy would fool us: a model that says nobody leaves is 73% accurate. So we used
-> the team's own rule: call from the top of the risk list while at least 7 in 10 calls reach a
-> real churner, and catch as many churners as possible. That is **recall at 70% precision**.
-> We froze this metric, a 2-point margin and the selection rule before tuning.
-> Out of 17 variants, the best was **Logistic Regression on the original data**, catching 52% of churners
-> in cross-validation. The best complex model, Random Forest on the original data, reached 51%.
-> So the simplest model to explain was also the best in this comparison, and the rule chose it directly.
-> A stricter check, nested cross-validation, put XGBoost about 2 points ahead,
-> well within the spread between folds. So our model is a defensible choice, not a clear winner."
+> "Because only a quarter of customers churn, accuracy is misleading, so we froze PR-AUC as our
+> metric before tuning. We compared 11 variants: six models, each with and without class weights,
+> on the same five folds. XGBoost scored 0.699 and Random Forest with class weights 0.694. That is
+> within our frozen tie margin, so the rule chose the more interpretable Random Forest.
+> On the 1,409 unseen test customers it reached PR-AUC 0.67 and ROC-AUC 0.85, with F1 0.62.
+> Its probabilities are well calibrated: the calibration error is just 1.4 points. An honest
+> finding: plain Logistic Regression reaches PR-AUC 0.66 on test, so on this data the signal is
+> mostly simple."
 
-## 1:50 – 2:30 · Results on unseen customers (Speaker 4, slides 8–9)
-
-> "On 1,409 customers the model had never seen, it flagged 280 as high risk.
-> 189 of them really left, 68% precision, and they are
-> 51% of all churners. If the team can only make a fixed number of calls, the
-> riskiest 20% of customers contain 51% of all churners,
-> 2.5 times better than a random list. Ranking quality was a bit lower than in cross-validation: ROC-AUC 0.849, just under the
-> 0.859 target we set, though within the uncertainty of a test set this size."
-
-## 2:30 – 6:30 · Live demo (Speaker 5, slide 12, then the browser)
+## 1:45 – 4:30 · Live demo
 
 1. **Score one customer.** Choose *Profile A – new fibre customer*.
-   > "This customer is three months in, month-to-month, on fibre, paying by electronic check.
-   > The model gives a 75% churn probability, High risk. The chart under
-   > 'Why this score?' shows the reasons: orange bars push the risk up, blue bars pull it down.
-   > The model mainly looks at tenure, the services a customer has and whether they have a partner or dependents. On the left, the suggestions turn these
-   > reasons into actions, such as a contract upgrade offer. The probability is calibrated, so a
-   > score like this means roughly that share of similar customers really leave."
+   > "This customer is three months in, month-to-month, on fibre, paying by electronic check. The
+   > model gives a 73% churn probability, High risk, above our decision threshold of 38%, which
+   > maximises F1 on the validation set. The chart shows the risk drivers from SHAP: orange bars push
+   > the score up, blue bars pull it down. Contract, services and tenure matter most. These are the
+   > model's associations, not proven causes."
 2. Change **Contract** to *Two year* and **Payment Method** to *Credit card (automatic)*.
-   > "If this customer moved to a two-year contract with automatic payment, the risk would drop
-   > from 75% to 36%, Medium risk. That tells the team which offer to
-   > make." *(Switch the two fields back.)*
+   > "With a two-year contract and automatic payment, the probability drops to 19%, Low risk."
+   > *(Switch the two fields back.)*
 3. Switch to *Profile B – loyal DSL customer*.
-   > "A five-year customer on a two-year DSL contract gets under 1%, Low risk.
-   > Notice there is no gender or age field: the model does not use them. We checked the flags
-   > anyway: precision and recall do not differ significantly between men and women, or between seniors and others."
-4. **Score a customer list.** Open the tab and click *Load the example list (25 hypothetical customers)*.
-   > "The team can also upload a whole list, as a CSV or Excel file. The app checks every column
-   > and value, and if something is wrong it names the rows to fix instead of crashing. Customers
-   > are sorted by risk, and the High-risk call list can be downloaded with one click."
-5. Scroll to **Is calling these customers worth it?**
-   > "This value estimate compares whom to call. The probabilities come from the model, but the
-   > call cost, the offer cost and how many churners an offer keeps are assumptions the team
-   > sets here. With our default assumptions on the test customers, per 1,000 customers, calling
-   > the High-risk list is worth about $11,867, High and Medium $13,585,
-   > and everyone minus $10,635. These are illustrations, not results: with real costs
-   > the best stopping point can change."
-6. **About the model.** Briefly show the test metrics with their confidence intervals.
-   > "The last tab is for anyone who wants to check our work: which model was selected and why,
-   > the test results with their confidence intervals, and the comparison of all 17 variants.
-   > The intervals are wide because the test set has only 374 churners, and we show them
-   > on purpose."
+   > "A five-year customer on a two-year DSL contract scores under 1%. There is no gender or age
+   > field: the model does not use them, and the precision and recall did not differ significantly
+   > between men and women or by senior status."
+4. **Score a customer list.** Click *Load the example list (25 hypothetical customers)*.
+   > "We can also upload a CSV or Excel file. The app validates every column and value and names the
+   > rows to fix. Here 6 customers are High risk, and because the probabilities are calibrated,
+   > their sum, 5.6, is the expected number of churners in this list."
+5. **Model evaluation.** Show the test metrics and the cross-validation table.
+   > "The last tab shows the test results with 95% confidence intervals, the baselines, and all 11
+   > variants from cross-validation, so anyone can check our work."
 
-## 6:30 – 7:00 · Recommendations and limits (Speaker 1, slides 14–15)
+## 4:30 – 4:55 · Limitations and close
 
-> "Our recommendations: start with the High-risk list as the call list, focus offers on new
-> month-to-month customers, test every offer with a control group, and retrain when fewer than
-> 7 in 10 calls reach a real churner. The limits: this is fictional data from one quarter, and we
-> evaluated the same test set twice, before and after a code review. Thank you."
+> "Limits: the data is fictional, from one quarter, with no time dimension, and ranking quality is
+> lower for senior citizens. Thank you."
 
 ---
 
-**Checklist after recording:** audio clear, app text readable, no personal data on screen, video
-uploaded with public (no-login) access and the link pasted into the report appendix and slide 16.
+**Checklist after recording:** under 5 minutes, audio clear, app text readable, no personal data on
+screen, video uploaded with public (no-login) access, and the link added to the final slide.

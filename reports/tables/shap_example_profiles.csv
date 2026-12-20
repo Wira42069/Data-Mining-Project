@@ -1,13 +1,13 @@
 profile,feature,value,contribution,direction,churn_probability,risk_label
-Profile A - new fibre customer,Tenure & total charges,"3 months, $240 total",1.018570242062178,raises risk,0.7506322396463191,High
-Profile A - new fibre customer,Services,"Fiber optic internet, 1 add-on, phone",0.7144233351770894,raises risk,0.7506322396463191,High
-Profile A - new fibre customer,Contract,Month-to-month,0.43870950905670647,raises risk,0.7506322396463191,High
-Profile A - new fibre customer,Partner & dependents,"partner no, dependents no",0.24858015166691894,raises risk,0.7506322396463191,High
-Profile A - new fibre customer,Payment method,Electronic check,0.23731667964184072,raises risk,0.7506322396463191,High
-Profile A - new fibre customer,Paperless billing,Yes,0.13324091672643673,raises risk,0.7506322396463191,High
-Profile B - loyal DSL customer,Partner & dependents,"partner yes, dependents yes",-1.0798745640829603,lowers risk,0.0027184292398574586,Low
-Profile B - loyal DSL customer,Tenure & total charges,"60 months, $3,900 total",-0.9982702480276219,lowers risk,0.0027184292398574586,Low
-Profile B - loyal DSL customer,Services,"DSL internet, 3 add-ons, phone, multiple lines",-0.8006583843816172,lowers risk,0.0027184292398574586,Low
-Profile B - loyal DSL customer,Contract,Two year,-0.7811809646128601,lowers risk,0.0027184292398574586,Low
-Profile B - loyal DSL customer,Paperless billing,No,-0.19271623691522388,lowers risk,0.0027184292398574586,Low
-Profile B - loyal DSL customer,Payment method,Credit card (automatic),-0.15702138836822757,lowers risk,0.0027184292398574586,Low
+Profile A - new fibre customer,Services,"Fiber optic internet, 1 add-on, phone",0.17039605105406563,raises risk,0.7297786760849808,High
+Profile A - new fibre customer,Contract,Month-to-month,0.1396622245975351,raises risk,0.7297786760849808,High
+Profile A - new fibre customer,Tenure & total charges,"3 months, $240 total",0.11153097541985972,raises risk,0.7297786760849808,High
+Profile A - new fibre customer,Partner & dependents,"partner no, dependents no",0.030127136563007754,raises risk,0.7297786760849808,High
+Profile A - new fibre customer,Payment method,Electronic check,0.01866197641564895,raises risk,0.7297786760849808,High
+Profile A - new fibre customer,Paperless billing,Yes,0.007177805816398006,raises risk,0.7297786760849808,High
+Profile B - loyal DSL customer,Contract,Two year,-0.14312469688390822,lowers risk,0.006456779386623333,Low
+Profile B - loyal DSL customer,Services,"DSL internet, 3 add-ons, phone, multiple lines",-0.07328328414571048,lowers risk,0.006456779386623333,Low
+Profile B - loyal DSL customer,Partner & dependents,"partner yes, dependents yes",-0.0697296073987755,lowers risk,0.006456779386623333,Low
+Profile B - loyal DSL customer,Tenure & total charges,"60 months, $3,900 total",-0.06088289729610324,lowers risk,0.006456779386623333,Low
+Profile B - loyal DSL customer,Payment method,Credit card (automatic),-0.012217820331886172,lowers risk,0.006456779386623333,Low
+Profile B - loyal DSL customer,Paperless billing,No,-0.0049403487989670225,lowers risk,0.006456779386623333,Low

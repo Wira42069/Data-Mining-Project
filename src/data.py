@@ -83,32 +83,35 @@ def load_dataset() -> tuple[pd.DataFrame, pd.Series]:
 
 def make_split(X: pd.DataFrame, y: pd.Series):
     """
-    Stratified 80/20 train/test split with a fixed seed.
+    Stratified 60 / 20 / 20 train / validation / test split with a fixed seed.
 
-    Both parts keep the 26.5% churn rate. The row indices are saved to disk so
-    every later stage (and every team member) uses exactly the same split.
+    train       tuning and model comparison (5-fold cross-validation)
+    validation  probability calibration and the decision threshold
+    test        used once, at the very end
+
+    All three parts keep the 26.5% churn rate. The row indices are saved to disk so every
+    later stage (and every team member) uses exactly the same rows.
     """
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y,
-        test_size=config.TEST_SIZE,
-        stratify=y,
-        random_state=config.RANDOM_STATE,
-    )
+    X_rest, X_test, y_rest, y_test = train_test_split(
+        X, y, test_size=config.TEST_SIZE, stratify=y, random_state=config.RANDOM_STATE)
+    # VAL_SIZE is a share of ALL rows, so take VAL / (1 - TEST) of what is left.
+    X_train, X_val, y_train, y_val = train_test_split(
+        X_rest, y_rest, test_size=config.VAL_SIZE / (1 - config.TEST_SIZE),
+        stratify=y_rest, random_state=config.RANDOM_STATE)
     config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
     with open(config.SPLIT_INDEX_PATH, "w", encoding="utf-8") as f:
-        json.dump(
-            {"train_index": X_train.index.tolist(), "test_index": X_test.index.tolist()},
-            f,
-        )
-    return X_train, X_test, y_train, y_test
+        json.dump({"train_index": X_train.index.tolist(),
+                   "val_index": X_val.index.tolist(),
+                   "test_index": X_test.index.tolist()}, f)
+    return X_train, X_val, X_test, y_train, y_val, y_test
 
 
 def load_split():
-    """Reload the saved split so every stage uses identical rows."""
+    """Reload the saved split: (X_train, X_val, X_test, y_train, y_val, y_test), 19 attributes each."""
     if not config.SPLIT_INDEX_PATH.exists():
         raise FileNotFoundError("Run scripts/02_baseline_and_freeze.py first to create the split.")
     X, y = load_dataset()
     with open(config.SPLIT_INDEX_PATH, encoding="utf-8") as f:
         idx = json.load(f)
-    tr, te = np.array(idx["train_index"]), np.array(idx["test_index"])
-    return X.loc[tr], X.loc[te], y.loc[tr], y.loc[te]
+    tr, va, te = (np.array(idx[k]) for k in ("train_index", "val_index", "test_index"))
+    return X.loc[tr], X.loc[va], X.loc[te], y.loc[tr], y.loc[va], y.loc[te]

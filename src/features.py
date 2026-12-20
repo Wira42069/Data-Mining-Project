@@ -1,40 +1,47 @@
 """
 KDD stage 3: Transformation.
 
-Every model pipeline transforms the data in two steps (src/models.py):
+Every model pipeline (src/models.py) transforms a customer in two fitted steps:
 
-    scale_num  build_numeric_scaler(): z-scores the numeric columns and passes the
-               categorical columns through unchanged (as a DataFrame)
-    [smote]    SMOTENC, only for the oversampling strategy
-    prep       build_cat_encoder(): one-hot encodes the categorical columns and
-               passes the (already scaled) numeric columns through
+    features  DomainFeatures: adds two engineered columns computed from the raw inputs
+                Add-on Count  how many of the six internet add-ons the customer has
+                New Customer  1 if tenure is 6 months or less
+              (fixed formulas, nothing is learned, so they cannot leak)
+    prep      build_preprocessor(): z-scores the numeric columns and one-hot encodes
+              the categorical ones
 
-Scaling BEFORE SMOTENC matters: SMOTENC finds neighbours with a distance that mixes
-numeric differences and categorical mismatches. Unscaled, Total Charges (SD about
-$2,280) would dominate that distance, and the synthetic customers would be built
-from "neighbours" that only share a similar total bill.
-
-Both steps sit inside the pipeline, so they are refitted on the training part of
-each cross-validation fold and never see validation or test rows. Columns that are
-not listed (Monthly Charges, Gender, Senior Citizen: kept in the data, not used by
-the model) are dropped by the first step.
-
-build_preprocessor() is the equivalent single step (scale + one-hot), kept for the
-tests and for simple uses.
+Both steps sit inside the pipeline, so they are refitted on the training part of each
+cross-validation fold and never see validation or test rows. Columns that are not
+listed (Monthly Charges, Gender, Senior Citizen: kept in the data, not used by the
+model) are dropped by the preprocessor.
 """
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from . import config
 
 
-def _columns(categorical, numeric):
-    categorical = config.CATEGORICAL_FEATURES if categorical is None else list(categorical)
-    numeric = config.NUMERIC_FEATURES if numeric is None else list(numeric)
-    return categorical, numeric
+class DomainFeatures(BaseEstimator, TransformerMixin):
+    """Append the engineered columns (config.ENGINEERED_FEATURES) to a DataFrame."""
+
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        return add_domain_features(X)
+
+
+def add_domain_features(X: pd.DataFrame) -> pd.DataFrame:
+    """Copy of X with Add-on Count and New Customer added."""
+    out = X.copy()
+    out["Add-on Count"] = (out[config.INTERNET_ADDONS] == "Yes").sum(axis=1).astype(float)
+    out["New Customer"] = (pd.to_numeric(out["Tenure Months"]) <= config.NEW_CUSTOMER_MONTHS).astype(float)
+    return out
 
 
 def _one_hot() -> OneHotEncoder:
@@ -45,30 +52,11 @@ def _one_hot() -> OneHotEncoder:
 
 def build_preprocessor(categorical: list[str] | None = None,
                        numeric: list[str] | None = None) -> ColumnTransformer:
-    """One step: z-score numerics and one-hot encode categoricals (dense float matrix)."""
-    categorical, numeric = _columns(categorical, numeric)
+    """Z-score the numeric columns and one-hot encode the categorical ones (dense float matrix)."""
+    categorical = config.CATEGORICAL_FEATURES if categorical is None else list(categorical)
+    numeric = config.MODEL_NUMERIC_FEATURES if numeric is None else list(numeric)
     return ColumnTransformer(
         transformers=[("num", StandardScaler(), numeric), ("cat", _one_hot(), categorical)],
-        verbose_feature_names_out=False,
-    )
-
-
-def build_numeric_scaler(categorical: list[str] | None = None,
-                         numeric: list[str] | None = None) -> ColumnTransformer:
-    """Step 1: z-score numerics, keep categoricals as text, output a DataFrame."""
-    categorical, numeric = _columns(categorical, numeric)
-    return ColumnTransformer(
-        transformers=[("num", StandardScaler(), numeric), ("cat", "passthrough", categorical)],
-        verbose_feature_names_out=False,
-    ).set_output(transform="pandas")
-
-
-def build_cat_encoder(categorical: list[str] | None = None,
-                      numeric: list[str] | None = None) -> ColumnTransformer:
-    """Step 2: one-hot encode categoricals, pass the scaled numerics through."""
-    categorical, numeric = _columns(categorical, numeric)
-    return ColumnTransformer(
-        transformers=[("num", "passthrough", numeric), ("cat", _one_hot(), categorical)],
         verbose_feature_names_out=False,
     )
 
@@ -80,12 +68,11 @@ def output_feature_names(fitted_preprocessor) -> list[str]:
 
 def output_to_input_map(fitted_preprocessor) -> np.ndarray:
     """
-    For every encoded column, the original attribute it came from.
+    For every encoded column, the attribute it came from (a raw input or an engineered one).
 
-    Used to add up the SHAP values of all one-hot columns of one attribute (for
-    example the three Contract columns) into a single value. SHAP values are
-    additive, so this sum is exact. Works for build_preprocessor(),
-    build_cat_encoder() and InferencePreprocessor, with any column lists.
+    Used to add up the SHAP values of all one-hot columns of one attribute (for example
+    the three Contract columns) into a single value. SHAP values are additive, so this
+    sum is exact.
     """
     if isinstance(fitted_preprocessor, InferencePreprocessor):
         fitted_preprocessor = fitted_preprocessor.encoder
@@ -100,7 +87,7 @@ def output_to_input_map(fitted_preprocessor) -> np.ndarray:
             drops = [None] * len(transformer.categories_) if drops is None else drops
             for feature, cats, drop_idx in zip(transformer.feature_names_in_, transformer.categories_, drops):
                 owners.extend([feature] * (len(cats) - (0 if drop_idx is None else 1)))
-        else:  # StandardScaler or passthrough: one output column per input column
+        else:  # StandardScaler: one output column per input column
             owners.extend(list(columns))
     names = output_feature_names(fitted_preprocessor)
     if len(owners) != len(names):
@@ -109,11 +96,8 @@ def output_to_input_map(fitted_preprocessor) -> np.ndarray:
 
 
 class InferencePreprocessor:
-    """
-    The transformation a fitted pipeline applies to NEW customers. SMOTENC is skipped,
-    because it only resamples training data. The SHAP explainer uses this to get the
-    encoded input of the final classifier.
-    """
+    """All fitted transformation steps of a pipeline (everything except the classifier).
+    The SHAP explainer uses it to get the encoded input of the classifier."""
 
     def __init__(self, steps: list):
         if not steps:
@@ -131,6 +115,5 @@ class InferencePreprocessor:
 
 
 def extract_inference_preprocessor(fitted_pipeline) -> InferencePreprocessor:
-    """Fitted transformation steps of a pipeline, in order, without resampling or the classifier."""
-    return InferencePreprocessor([step for name, step in fitted_pipeline.steps
-                                  if name not in ("smote", "clf")])
+    """Fitted transformation steps of a pipeline, in order, without the classifier."""
+    return InferencePreprocessor([step for name, step in fitted_pipeline.steps if name != "clf"])

@@ -3,16 +3,15 @@
 Runs without the real dataset, so it also works on a fresh checkout."""
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import StratifiedKFold, cross_val_predict
 
 from src import config
 from src.explain import ChurnExplainer
 from src.final_model import ChurnRiskModel, fit_calibrator
-from src.metrics import recall_at_precision_floor, threshold_at_precision_floor
+from src.metrics import f1_optimal_threshold, get_score
 from src.models import build_pipeline
 
 
-def _synthetic(n=400, seed=0):
+def _synthetic(n=600, seed=0):
     rng = np.random.default_rng(seed)
     contract = rng.choice(["Month-to-month", "One year", "Two year"], n, p=[0.5, 0.25, 0.25])
     tenure = rng.integers(0, 73, n)
@@ -28,23 +27,22 @@ def _synthetic(n=400, seed=0):
 
 
 def test_pipeline_end_to_end_on_synthetic_data():
+    """Fit on a training part, calibrate and pick the threshold on a validation part."""
     X, y = _synthetic()
-    folds = StratifiedKFold(5, shuffle=True, random_state=0)
-    pipe = build_pipeline("Logistic Regression", "smote").set_params(clf__C=1.0)
-    oof = cross_val_predict(pipe, X[config.FEATURES], y, cv=folds, method="predict_proba")[:, 1]
-    calibrator = fit_calibrator(oof, y.values, is_probability=True)
-    pipe.fit(X[config.FEATURES], y)
-    model = ChurnRiskModel(name="Logistic Regression | SMOTENC", model_name="Logistic Regression",
-                           strategy="smote", pipeline=pipe, calibrator=calibrator, is_probability=True,
-                           threshold_high=np.nan, threshold_medium=float(y.mean()), precision_floor=0.5)
-    cal = model.calibrate_raw(oof)
-    model.threshold_high = threshold_at_precision_floor(y, cal, 0.5)
-    assert np.isfinite(model.threshold_high)
-    assert (y[cal >= model.threshold_high]).mean() >= 0.5
-    assert recall_at_precision_floor(y, cal, 0.5) > 0
-    # Calibrated probabilities average close to the churn rate.
-    assert abs(cal.mean() - y.mean()) < 0.05
-    explainer = ChurnExplainer(model, X)
+    tr, va = X.index[:400], X.index[400:]
+    pipe = build_pipeline("Logistic Regression", "class_weight").set_params(clf__C=1.0)
+    pipe.fit(X.loc[tr, config.FEATURES], y[tr])
+    raw_val = get_score(pipe, X.loc[va, config.FEATURES])
+    calibrator = fit_calibrator(raw_val, y[va].values, is_probability=True)
+    model = ChurnRiskModel(name="Logistic Regression | Class weights", model_name="Logistic Regression",
+                           strategy="class_weight", pipeline=pipe, calibrator=calibrator, is_probability=True,
+                           threshold_high=np.nan, threshold_medium=float(y[tr].mean()))
+    cal = model.calibrate_raw(raw_val)
+    model.threshold_high = f1_optimal_threshold(y[va].values, cal)
+    assert 0 < model.threshold_high < 1
+    # Class weights inflate the raw probabilities; calibration brings them back to the churn rate.
+    assert abs(cal.mean() - y[va].mean()) < 0.02 < abs(raw_val.mean() - y[va].mean())
+    explainer = ChurnExplainer(model, X.loc[tr])
     table = explainer.explain_one(X.iloc[[0]], top_k=3)
     assert len(table) == 3
     # The strongest true signal (contract / tenure) dominates the global importance.

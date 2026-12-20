@@ -1,25 +1,25 @@
 """
 Stage 3 - Data Mining: tune and compare every model variant with cross-validation.
 
-17 variants = 6 models x 3 imbalance strategies (KNN has no class-weight option).
-Each variant is tuned with RandomizedSearchCV on the SAME five
-stratified folds of the training set, scored with the SAME metrics, and refit
-on the frozen main metric (recall at the 70% precision floor). The test set is
-not used here. The search budget grows with the size of the search space
-(config.N_ITER_BY_MODEL: 20 candidates for Logistic Regression up to 40 for XGBoost).
+11 variants = 6 models x 2 imbalance strategies (KNN has no class-weight option).
+Each variant is tuned with RandomizedSearchCV on the SAME five stratified folds of the
+TRAINING split, scored with the SAME metrics, and refit on the frozen primary metric
+(PR-AUC). The validation and test splits are not used here. The search budget grows
+with the size of the search space (config.N_ITER_BY_MODEL: 20 candidates for Logistic
+Regression up to 40 for XGBoost).
 
-Input : data/raw/..., models/train_test_split.json, reports/frozen_criteria.json
+Input : data/raw/..., models/train_val_test_split.json, reports/frozen_criteria.json
 Output: reports/tables/cv_model_comparison.csv   (one row per variant + baselines)
-        reports/tables/cv_fold_scores.csv        (fold-level main metric)
+        reports/tables/cv_fold_scores.csv        (fold-level PR-AUC)
         models/best_params.json
         models/oof_scores.csv                    (out-of-fold scores, best variant per model)
-        reports/figures/cv_recall_at_floor.png, cv_pr_curves.png, cv_roc_curves.png
+        reports/figures/cv_pr_auc_comparison.png, cv_pr_curves.png, cv_roc_curves.png
 
 Each finished variant is saved in models/cv_cache/, so an interrupted run resumes
 where it stopped. The cache is ignored automatically when the pipeline, search
-space, folds or frozen floor change; use --fresh to force a full re-run.
+space or folds change; use --fresh to force a full re-run.
 
-Runtime: roughly 1-2 hours on a laptop with one worker process (CHURN_N_JOBS=1).
+Runtime: roughly 15-30 minutes on a laptop with one worker process (CHURN_N_JOBS=1).
 """
 import argparse
 import hashlib
@@ -42,7 +42,7 @@ from src.models import (MODEL_FAMILY, MODEL_NAMES, SEARCH_SPACES, STRATEGIES, ST
                         build_dummy, build_pipeline, supports, variant_name)
 from src.utils import release_workers, with_retry
 
-STRATEGY_MARKERS = {"none": "o", "smote": "s", "class_weight": "^"}
+STRATEGY_MARKERS = {"none": "o", "class_weight": "^"}
 
 
 def to_builtin(value):
@@ -58,7 +58,7 @@ def oof_scores(estimator, X, y, folds, n_jobs) -> np.ndarray:
     return out[:, 1] if out.ndim == 2 else out
 
 
-def variant_signature(pipeline, space: dict, floor: float, train_index, n_iter: int) -> str:
+def variant_signature(pipeline, space: dict, metric: str, train_index, n_iter: int) -> str:
     """Fingerprint of everything that changes a variant's result; a cached result is reused only if it matches."""
     def describe(dist):
         if hasattr(dist, "dist"):  # a scipy distribution such as loguniform(1e-3, 1e2)
@@ -67,11 +67,12 @@ def variant_signature(pipeline, space: dict, floor: float, train_index, n_iter: 
 
     settings = {k: v for k, v in pipeline.get_params(deep=True).items() if not hasattr(v, "get_params")}
     parts = [sorted(settings.items(), key=lambda kv: kv[0]), sorted((k, describe(v)) for k, v in space.items()),
-             floor, n_iter, config.N_FOLDS, config.RANDOM_STATE, list(train_index), config.FEATURES]
+             metric, n_iter, config.N_FOLDS, config.RANDOM_STATE, list(train_index), config.FEATURES,
+             config.ENGINEERED_FEATURES]
     return hashlib.sha256(repr(parts).encode()).hexdigest()
 
 
-def tune_variant(model: str, strategy: str, X, y, folds, scorers, spw: float) -> dict:
+def tune_variant(model: str, strategy: str, X, y, folds, scorers, spw: float, metric: str) -> dict:
     """Random search for one variant; returns its summary row, fold scores and best settings."""
     name = variant_name(model, strategy)
     t0 = time.time()
@@ -82,7 +83,7 @@ def tune_variant(model: str, strategy: str, X, y, folds, scorers, spw: float) ->
             param_distributions=SEARCH_SPACES[model],
             n_iter=config.N_ITER_BY_MODEL[model],
             scoring=scorers,
-            refit="recall_at_floor",          # the frozen main metric picks the settings
+            refit=metric,                     # the frozen primary metric picks the settings
             cv=folds,
             n_jobs=n_jobs,
             random_state=config.RANDOM_STATE,
@@ -100,9 +101,9 @@ def tune_variant(model: str, strategy: str, X, y, folds, scorers, spw: float) ->
         folds_m = np.array([res[f"split{k}_test_{m}"][best] for k in range(config.N_FOLDS)])
         row[f"{m}_mean"] = folds_m.mean()
         row[f"{m}_std"] = folds_m.std(ddof=1)
-        if m == "recall_at_floor":
+        if m == metric:
             fold_rows = [{"variant": name, "model": model, "strategy": STRATEGY_LABELS[strategy],
-                          "fold": k + 1, "recall_at_floor": s} for k, s in enumerate(folds_m)]
+                          "fold": k + 1, metric: s} for k, s in enumerate(folds_m)]
     row["n_iter"] = config.N_ITER_BY_MODEL[model]
     row["fit_time_s"] = res["mean_fit_time"][best]
     row["search_time_s"] = time.time() - t0
@@ -118,12 +119,12 @@ def main() -> None:
     plots.apply_style()
     with open(config.FROZEN_CRITERIA_PATH, encoding="utf-8") as f:
         frozen = json.load(f)
-    floor = frozen["precision_floor"]
+    metric = frozen["primary_metric"]
 
-    X_train, _, y_train, _ = load_split()  # test part deliberately ignored
-    X_train = X_train[config.FEATURES]     # the 16 attributes the models use
+    X_train, _, _, y_train, _, _ = load_split()  # validation and test deliberately ignored
+    X_train = X_train[config.FEATURES]           # the 16 attributes the models use
     folds = cv_splitter()
-    scorers = build_scorers(floor)
+    scorers = build_scorers()
     spw = float((y_train == 0).sum() / (y_train == 1).sum())  # about 2.77 negatives per positive
     cache_dir = config.MODELS_DIR / "cv_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -135,14 +136,14 @@ def main() -> None:
                 continue
             name = variant_name(model, strategy)
             signature = variant_signature(build_pipeline(model, strategy, scale_pos_weight=spw),
-                                          SEARCH_SPACES[model], floor, X_train.index,
+                                          SEARCH_SPACES[model], metric, X_train.index,
                                           config.N_ITER_BY_MODEL[model])
             cache_file = cache_dir / f"{model}_{strategy}.joblib".lower().replace(" ", "_")
             cached = joblib.load(cache_file) if cache_file.exists() and not args.fresh else None
             if cached is not None and cached.get("signature") == signature:
                 result, note = cached, "  (cached)"
             else:
-                result = tune_variant(model, strategy, X_train, y_train, folds, scorers, spw)
+                result = tune_variant(model, strategy, X_train, y_train, folds, scorers, spw, metric)
                 result["signature"] = signature
                 joblib.dump(result, cache_file)
                 note = ""
@@ -151,12 +152,12 @@ def main() -> None:
             rows.append(row)
             fold_rows += result["fold_rows"]
             best_params[name] = {"model": model, "strategy": strategy, "params": result["params"]}
-            print(f"{name:<40} recall@{floor:.0%}P = {row['recall_at_floor_mean']:.3f} "
-                  f"+/- {row['recall_at_floor_std']:.3f} | PR-AUC {row['pr_auc_mean']:.3f} | "
-                  f"ROC-AUC {row['roc_auc_mean']:.3f} | {row['search_time_s']:.0f}s{note}", flush=True)
+            print(f"{name:<40} PR-AUC {row['pr_auc_mean']:.3f} +/- {row['pr_auc_std']:.3f} | "
+                  f"ROC-AUC {row['roc_auc_mean']:.3f} | F1@default {row['f1_mean']:.3f} | "
+                  f"{row['search_time_s']:.0f}s{note}", flush=True)
 
     release_workers()  # free memory before plotting
-    table = pd.DataFrame(rows).sort_values("recall_at_floor_mean", ascending=False)
+    table = pd.DataFrame(rows).sort_values("pr_auc_mean", ascending=False)
 
     # Add the two baselines from stage 02 for a single comparison table.
     base = pd.read_csv(config.TABLES_DIR / "baseline_cv.csv")
@@ -173,40 +174,36 @@ def main() -> None:
         json.dump(best_params, f, indent=2)
 
     # ------------------------------------------------------------------
-    # Figure 1: main metric for every variant (mean +/- 1 std across folds)
+    # Figure 1: primary metric for every variant (mean +/- 1 SD across folds)
     # ------------------------------------------------------------------
     tuned = table[table["strategy_key"].isin(STRATEGIES) & table["model"].isin(MODEL_NAMES)]
-    order = (tuned.groupby("model")["recall_at_floor_mean"].max().sort_values().index.tolist())
-    fig, ax = plt.subplots(figsize=(8, 4.6))
-    offsets = {"none": -0.22, "smote": 0.0, "class_weight": 0.22}
+    order = tuned.groupby("model")["pr_auc_mean"].max().sort_values().index.tolist()
+    fig, ax = plt.subplots(figsize=(8, 4.4))
+    offsets = {"none": -0.15, "class_weight": 0.15}
     for _, r in tuned.iterrows():
         yv = order.index(r["model"]) + offsets[r["strategy_key"]]
-        ax.errorbar(r["recall_at_floor_mean"], yv, xerr=r["recall_at_floor_std"],
+        ax.errorbar(r["pr_auc_mean"], yv, xerr=r["pr_auc_std"],
                     fmt=STRATEGY_MARKERS[r["strategy_key"]], color=plots.MODEL_COLORS[r["model"]],
                     markersize=8, markeredgecolor="white", markeredgewidth=1.5,
                     elinewidth=1.5, capsize=0)
-    lr_mean = frozen["lr_benchmark_recall_at_floor_cv_mean"]
-    ax.axvline(lr_mean, color=plots.INK_2, linewidth=1)
-    ax.axvline(frozen["success_threshold_recall_at_floor"], color=plots.INK_2, linewidth=1, linestyle=":")
-    ax.text(lr_mean - 0.004, len(order) - 0.35, "LR benchmark", color=plots.INK_2, fontsize=9, ha="right")
-    ax.text(frozen["success_threshold_recall_at_floor"], len(order) - 0.35, " + margin",
-            color=plots.INK_2, fontsize=9)
+    lr_mean = frozen["lr_benchmark_cv_pr_auc"]
+    ax.axvline(lr_mean, color=plots.INK_2, linewidth=1, linestyle=":")
+    ax.text(lr_mean, len(order) - 0.45, " untuned LR benchmark", color=plots.INK_2, fontsize=9)
     ax.set_yticks(range(len(order)))
     ax.set_yticklabels(order)
-    ax.set_ylim(-0.6, len(order) - 0.1)
+    ax.set_ylim(-0.6, len(order) - 0.2)
     ax.grid(axis="y", visible=False)
-    ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0%}"))
-    ax.set_xlabel(f"Recall at {floor:.0%} precision (5-fold CV mean ± 1 SD)")
+    ax.set_xlabel("PR-AUC (5-fold CV mean ± 1 SD, training split)")
     handles = [plt.Line2D([], [], marker=STRATEGY_MARKERS[s], linestyle="", color=plots.INK_2,
                           markersize=8, label=STRATEGY_LABELS[s]) for s in STRATEGIES]
     ax.legend(handles=handles, loc="lower right", title="Imbalance strategy")
-    ax.set_title("Main metric for all 17 tuned variants")
-    plots.save(fig, "cv_recall_at_floor")
+    ax.set_title(f"Primary metric for all {len(tuned)} tuned variants")
+    plots.save(fig, "cv_pr_auc_comparison")
 
     # ------------------------------------------------------------------
     # Out-of-fold curves for the best variant of each model + dummy
     # ------------------------------------------------------------------
-    best_per_model = tuned.sort_values("recall_at_floor_mean", ascending=False).groupby("model").head(1)
+    best_per_model = tuned.sort_values("pr_auc_mean", ascending=False).groupby("model").head(1)
     oof = pd.DataFrame({"y": y_train.values}, index=y_train.index)
     for _, r in best_per_model.iterrows():
         spec = best_params[r["variant"]]
@@ -219,14 +216,12 @@ def main() -> None:
 
     fig_pr, ax_pr = plt.subplots(figsize=(6.6, 4.6))
     fig_roc, ax_roc = plt.subplots(figsize=(6.6, 4.6))
-    for _, r in best_per_model.sort_values("recall_at_floor_mean", ascending=False).iterrows():
+    for _, r in best_per_model.sort_values("pr_auc_mean", ascending=False).iterrows():
         color = plots.MODEL_COLORS[r["model"]]
         p, rc, _ = precision_recall_curve(oof["y"], oof[r["variant"]])
         fpr, tpr, _ = roc_curve(oof["y"], oof[r["variant"]])
         ax_pr.plot(rc, p, color=color, linewidth=1.8, label=f"{r['variant']} (PR-AUC {r['pr_auc_mean']:.3f})")
         ax_roc.plot(fpr, tpr, color=color, linewidth=1.8, label=f"{r['variant']} (AUC {r['roc_auc_mean']:.3f})")
-    ax_pr.axhline(floor, color=plots.INK_2, linewidth=1)
-    ax_pr.text(0.01, floor + 0.015, f"Precision floor {floor:.0%}", color=plots.INK_2, fontsize=9)
     ax_pr.axhline(y_train.mean(), color=plots.NEUTRAL, linewidth=1)
     ax_pr.text(0.45, y_train.mean() + 0.015, "Dummy / random", color=plots.INK_2, fontsize=9)
     ax_roc.plot([0, 1], [0, 1], color=plots.NEUTRAL, linewidth=1, label="Dummy / random (AUC 0.5)")
@@ -246,9 +241,9 @@ def main() -> None:
     plots.save(fig_pr, "cv_pr_curves")
     plots.save(fig_roc, "cv_roc_curves")
 
-    print("\nTop 5 variants by the main metric:")
-    print(table.head(5)[["variant", "recall_at_floor_mean", "recall_at_floor_std",
-                         "pr_auc_mean", "roc_auc_mean"]].round(3).to_string(index=False))
+    print("\nTop 5 variants by PR-AUC:")
+    print(table.head(5)[["variant", "pr_auc_mean", "pr_auc_std", "roc_auc_mean", "f1_mean"]]
+          .round(3).to_string(index=False))
 
 
 if __name__ == "__main__":

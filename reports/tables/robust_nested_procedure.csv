@@ -1,6 +1,0 @@
-fold,chosen_model,chosen_strategy,auc_targets_met,chosen_inner_score,chosen_outer_score,best_inner_model,best_inner_outer_score,lr_outer_score
-1,Random Forest,Original data,True,0.4916982573687149,0.32441471571906355,Logistic Regression,0.3979933110367893,0.3979933110367893
-2,Logistic Regression,Original data,True,0.5392690268384529,0.44816053511705684,Logistic Regression,0.44816053511705684,0.44816053511705684
-3,XGBoost,Original data,True,0.5150564854346923,0.5418060200668896,XGBoost,0.5418060200668896,0.5317725752508361
-4,XGBoost,Original data,True,0.476463352686574,0.5852842809364549,Logistic Regression,0.6086956521739131,0.6086956521739131
-5,Random Forest,Class weights,True,0.5124263758223028,0.5585284280936454,XGBoost,0.6187290969899666,0.4916387959866221

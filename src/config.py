@@ -20,6 +20,8 @@ DATASET_URL = "https://www.kaggle.com/datasets/yeanzc/telco-customer-churn-ibm-d
 DATASET_DOWNLOAD_URL = (
     "https://www.kaggle.com/api/v1/datasets/download/yeanzc/telco-customer-churn-ibm-dataset"
 )
+# Checksum of the file we used; also listed in data/README.md (a test checks that they agree).
+DATASET_SHA256 = "1bcbc0ccc9b352175216979102628e579cfbde2c3ff57b005de168a433122640"
 
 MODELS_DIR = PROJECT_ROOT / "models"
 REPORTS_DIR = PROJECT_ROOT / "reports"
@@ -27,22 +29,25 @@ FIGURES_DIR = REPORTS_DIR / "figures"
 TABLES_DIR = REPORTS_DIR / "tables"
 
 # Files written by one stage and read by a later one.
-SPLIT_INDEX_PATH = MODELS_DIR / "train_test_split.json"      # stage 02 -> 03, 04, 05
+SPLIT_INDEX_PATH = MODELS_DIR / "train_val_test_split.json"  # stage 02 -> 03, 04, 05, 06
 FROZEN_CRITERIA_PATH = REPORTS_DIR / "frozen_criteria.json"  # stage 02 -> 03, 04
 CV_RESULTS_PATH = TABLES_DIR / "cv_model_comparison.csv"     # stage 03 -> 04
 BEST_PARAMS_PATH = MODELS_DIR / "best_params.json"           # stage 03 -> 04
 FINAL_MODEL_PATH = MODELS_DIR / "final_model.joblib"         # stage 04 -> 05, app
 SHAP_BACKGROUND_PATH = MODELS_DIR / "shap_background.npz"    # stage 05 -> app (no raw data needed)
-TEST_RESULTS_PATH = REPORTS_DIR / "test_results.json"        # stage 04 -> report
-BASELINE_FOLDS_PATH = TABLES_DIR / "baseline_folds.csv"       # stage 02 -> 04 (paired comparison)
+TEST_RESULTS_PATH = REPORTS_DIR / "test_results.json"        # stage 04 -> app, slides
 
 # ---------------------------------------------------------------------------
 # Reproducibility
 # ---------------------------------------------------------------------------
-RANDOM_STATE = 42     # one seed for the split, the folds, the samplers and the models
-TEST_SIZE = 0.20      # stratified 80/20 split (proposal section 4.2)
-N_FOLDS = 5           # stratified five-fold cross-validation
-N_ITER_SEARCH = 20    # default random-search candidates (stage 07 robustness reference)
+RANDOM_STATE = 42     # one seed for the split, the folds and the models
+# Stratified 60 / 20 / 20 split:
+#   train       (60%) tune and compare the models with 5-fold cross-validation
+#   validation  (20%) fit the probability calibration and choose the decision threshold
+#   test        (20%) touched once, at the very end, for the final numbers
+VAL_SIZE = 0.20
+TEST_SIZE = 0.20
+N_FOLDS = 5           # stratified five-fold cross-validation (on the training part)
 # Candidates per model variant in stage 03, larger for models with more settings to tune
 # (Logistic Regression has 2, XGBoost 7), so no model is held back by a small search.
 N_ITER_BY_MODEL = {
@@ -74,8 +79,7 @@ ID_LOCATION_COLUMNS = [
 ]
 
 # ---- All 19 customer attributes kept after removing leakage, ID and location columns.
-# Exploration (stage 01), the demo's value estimate and the subgroup check (stages 04 and
-# 06) use all of them.
+# Exploration (stage 01) and the subgroup check (stages 04 and 06) use all of them.
 ALL_NUMERIC_FEATURES = ["Tenure Months", "Monthly Charges", "Total Charges"]
 ALL_CATEGORICAL_FEATURES = [
     # Demographics
@@ -89,12 +93,11 @@ ALL_CATEGORICAL_FEATURES = [
 ]
 ALL_FEATURES = ALL_NUMERIC_FEATURES + ALL_CATEGORICAL_FEATURES
 
-# ---- Kept in the data but NOT given to the classifier (version 2, decision log #22).
+# ---- Kept in the data but NOT given to the classifier.
 # Monthly Charges is almost exactly the sum of the prices of the services a customer has
-# (R^2 = 0.9988 on the training set), so the services already carry its information and the
-# model gave it an implausible large negative weight. Gender and Senior Citizen added no
-# predictive value in the training-set ablation (stage 06, version 1) and are kept only to
-# CHECK the model per group, not to score customers.
+# (R^2 = 0.999 on the training set, checked in stage 05), so the services already carry its
+# information. Gender and Senior Citizen are kept only to CHECK the model per group
+# (stages 04 and 06), never to score customers.
 COLLINEAR_EXCLUDED_FEATURES = ["Monthly Charges"]
 SENSITIVE_FEATURES = ["Gender", "Senior Citizen"]
 EXCLUDED_FEATURES = COLLINEAR_EXCLUDED_FEATURES + SENSITIVE_FEATURES
@@ -103,6 +106,17 @@ EXCLUDED_FEATURES = COLLINEAR_EXCLUDED_FEATURES + SENSITIVE_FEATURES
 NUMERIC_FEATURES = [c for c in ALL_NUMERIC_FEATURES if c not in EXCLUDED_FEATURES]
 CATEGORICAL_FEATURES = [c for c in ALL_CATEGORICAL_FEATURES if c not in EXCLUDED_FEATURES]
 FEATURES = NUMERIC_FEATURES + CATEGORICAL_FEATURES
+
+# ---- Two features ENGINEERED from the 16 inputs inside the pipeline (src/features.py).
+# They are recomputed from the raw columns for every customer, so they learn nothing from
+# the data and cannot leak. Users of the app still type only the 16 inputs.
+#   Add-on Count  number of the six internet add-ons the customer has (0-6)
+#   New Customer  1 if tenure is 6 months or less (the riskiest period), else 0
+INTERNET_ADDONS = ["Online Security", "Online Backup", "Device Protection",
+                   "Tech Support", "Streaming TV", "Streaming Movies"]
+NEW_CUSTOMER_MONTHS = 6
+ENGINEERED_FEATURES = ["Add-on Count", "New Customer"]
+MODEL_NUMERIC_FEATURES = NUMERIC_FEATURES + ENGINEERED_FEATURES  # what the scaler sees
 
 # Attribute groups used to EXPLAIN the model (stage 05 and the demo). Total Charges is
 # roughly tenure x monthly charges (r = 0.83 with tenure), so the model cannot separate the
@@ -115,46 +129,26 @@ SERVICE_FEATURES = [
 ]
 FEATURE_GROUPS = {
     "Contract": ["Contract"],
-    "Tenure & total charges": ["Tenure Months", "Total Charges"],
-    "Services": SERVICE_FEATURES,
+    "Tenure & total charges": ["Tenure Months", "Total Charges", "New Customer"],
+    "Services": SERVICE_FEATURES + ["Add-on Count"],
     "Payment method": ["Payment Method"],
     "Paperless billing": ["Paperless Billing"],
     "Partner & dependents": ["Partner", "Dependents"],
 }
 
-# Monthly price of each service, estimated by linear regression of Monthly Charges on the
-# services in the training set (R^2 = 0.9988, residual SD about $1). Used by the demo to
-# fill in a customer's monthly bill (for the value estimate) when it is not given.
-SERVICE_PRICES = {
-    ("Phone Service", "Yes"): 20.0,
-    ("Multiple Lines", "Yes"): 5.0,
-    ("Internet Service", "DSL"): 25.0,
-    ("Internet Service", "Fiber optic"): 50.0,
-    ("Online Security", "Yes"): 5.0,
-    ("Online Backup", "Yes"): 5.0,
-    ("Device Protection", "Yes"): 5.0,
-    ("Tech Support", "Yes"): 5.0,
-    ("Streaming TV", "Yes"): 10.0,
-    ("Streaming Movies", "Yes"): 10.0,
-}
-
 # ---------------------------------------------------------------------------
-# Evaluation settings (proposal section 5)
+# Evaluation settings (frozen in stage 02 before any model is tuned)
 # ---------------------------------------------------------------------------
-# Working assumption for the retention team: at least 7 of every 10 flagged
-# customers should be real churners. Stage 02 checks this value on the
-# Logistic Regression baseline and then freezes it in FROZEN_CRITERIA_PATH.
-PRECISION_FLOOR = 0.70
+# Primary metric for tuning and selection: PR-AUC (average precision). Churners are only
+# 26.5% of customers, so accuracy is misleading; PR-AUC measures how well the model ranks
+# the minority class over all thresholds and is stable from fold to fold.
+PRIMARY_METRIC = "pr_auc"
 
-# Smallest gain over the best simpler variant (in recall points, i.e. 2 percentage points)
-# that we accept as worth the extra complexity. Stage 02 freezes it. Version 1 raised it to
-# the benchmark's fold-to-fold standard deviation (0.094); that measures how hard the folds
-# are, not how uncertain a difference between two models on the SAME folds is, so it made
-# almost any model a "tie" (decision log #23).
-MIN_IMPROVEMENT_MARGIN = 0.02
+# Near-tie rule: variants within this many PR-AUC points of the best CV score count as a
+# tie, and the tie goes to the easiest model to explain.
+NEAR_TIE_MARGIN = 0.005
 
-# Order used to break near-ties: when several variants score within the margin
-# of the top score, we prefer the one that is easiest to explain.
+# Order used to break near-ties (most interpretable first).
 INTERPRETABILITY_ORDER = [
     "Logistic Regression", "Decision Tree", "Random Forest",
     "XGBoost", "KNN", "SVM",

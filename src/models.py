@@ -1,42 +1,38 @@
 """
 KDD stage 4: Data Mining - the model zoo.
 
-Six classifiers from four families are each combined with up to three ways of
-handling the 26.5% / 73.5% class imbalance:
+Six classifiers from four families are each combined with two ways of handling the
+26.5% / 73.5% class imbalance:
 
     none          train on the original class distribution
-    smote         oversample churners with SMOTENC (SMOTE for mixed numeric +
-                  categorical data) inside the pipeline, so only training folds
-                  are resampled
-    class_weight  give churners a larger weight in the loss
+    class_weight  give churners a larger weight in the loss (XGBoost: scale_pos_weight)
                   (KNN has no such option, so it is skipped)
 
-build_pipeline() returns an unfitted imbalanced-learn Pipeline:
-    scale numerics -> [SMOTENC] -> one-hot encode categoricals -> classifier
-Numerics are scaled before SMOTENC so its neighbour search is not dominated by
-Total Charges (see src/features.py).
+That gives 11 variants. build_pipeline() returns an unfitted scikit-learn Pipeline:
+    engineered features -> scale numerics + one-hot encode categoricals -> classifier
+Everything that learns from data sits inside the pipeline, so cross-validation refits it
+on the training part of every fold (no leakage).
 """
 from __future__ import annotations
 
-from imblearn.over_sampling import SMOTENC
-from imblearn.pipeline import Pipeline as ImbPipeline
 from scipy.stats import loguniform, randint, uniform
 from sklearn.dummy import DummyClassifier
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import Pipeline
 from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
-from sklearn.ensemble import RandomForestClassifier
 from xgboost import XGBClassifier
 
 from . import config
-from .features import build_cat_encoder, build_numeric_scaler
+from .features import DomainFeatures, build_preprocessor
 
 RS = config.RANDOM_STATE
 
 MODEL_NAMES = ["Logistic Regression", "Decision Tree", "Random Forest", "SVM", "KNN", "XGBoost"]
-STRATEGIES = ["none", "smote", "class_weight"]
-STRATEGY_LABELS = {"none": "Original data", "smote": "SMOTENC", "class_weight": "Class weights"}
+STRATEGIES = ["none", "class_weight"]
+STRATEGY_LABELS = {"none": "Original data", "class_weight": "Class weights"}
 
 # Model family, used in the report to show that the comparison is diverse.
 MODEL_FAMILY = {
@@ -72,7 +68,7 @@ def make_estimator(model_name: str, strategy: str, scale_pos_weight: float = 1.0
                                       n_jobs=1, random_state=RS)
     if model_name == "SVM":
         # No probability=True: the RBF-SVM margin (decision_function) is used as the
-        # churn score, and the final model is calibrated separately if SVM wins.
+        # churn score; stage 04 calibrates it into a probability if SVM wins.
         return SVC(kernel="rbf", class_weight=balanced, random_state=RS)
     if model_name == "KNN":
         return KNeighborsClassifier()
@@ -85,40 +81,31 @@ def make_estimator(model_name: str, strategy: str, scale_pos_weight: float = 1.0
     raise ValueError(f"Unknown model: {model_name}")
 
 
+def _steps(categorical=None, numeric=None) -> list:
+    return [("features", DomainFeatures()), ("prep", build_preprocessor(categorical, numeric))]
+
+
 def build_pipeline(model_name: str, strategy: str, scale_pos_weight: float = 1.0,
                    categorical: list[str] | None = None,
-                   numeric: list[str] | None = None) -> ImbPipeline:
+                   numeric: list[str] | None = None) -> Pipeline:
     """
     Leak-free pipeline: everything that learns from data is refitted inside each CV fold.
 
-    `categorical` / `numeric` override the column lists (attribute checks in stages 06/07).
+    `categorical` / `numeric` override the column lists (the attribute check in stage 06).
     """
-    categorical = config.CATEGORICAL_FEATURES if categorical is None else list(categorical)
-    numeric = config.NUMERIC_FEATURES if numeric is None else list(numeric)
-    steps = [("scale_num", build_numeric_scaler(categorical, numeric))]
-    if strategy == "smote":
-        steps.append(("smote", SMOTENC(categorical_features=categorical, random_state=RS)))
-    steps.append(("prep", build_cat_encoder(categorical, numeric)))
-    steps.append(("clf", make_estimator(model_name, strategy, scale_pos_weight)))
-    return ImbPipeline(steps)
+    return Pipeline(_steps(categorical, numeric)
+                    + [("clf", make_estimator(model_name, strategy, scale_pos_weight))])
 
 
-def build_dummy() -> ImbPipeline:
+def build_dummy() -> Pipeline:
     """Baseline that guesses 'churn' at random with the training churn rate (about 26.5%)."""
-    return ImbPipeline([
-        ("scale_num", build_numeric_scaler()),
-        ("prep", build_cat_encoder()),
-        ("clf", DummyClassifier(strategy="stratified", random_state=RS)),
-    ])
+    return Pipeline(_steps() + [("clf", DummyClassifier(strategy="stratified", random_state=RS))])
 
 
-def build_lr_benchmark() -> ImbPipeline:
-    """Plain Logistic Regression (default C=1, original data): the simple benchmark."""
-    return ImbPipeline([
-        ("scale_num", build_numeric_scaler()),
-        ("prep", build_cat_encoder()),
-        ("clf", LogisticRegression(solver="liblinear", max_iter=2000, random_state=RS)),
-    ])
+def build_lr_benchmark() -> Pipeline:
+    """Plain Logistic Regression (default C=1, original data): the simple, untuned benchmark."""
+    return Pipeline(_steps() + [("clf", LogisticRegression(solver="liblinear", max_iter=2000,
+                                                           random_state=RS))])
 
 
 # ---------------------------------------------------------------------------

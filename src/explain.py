@@ -5,9 +5,10 @@ SHAP (Lundberg & Lee, 2017) splits one prediction into additive contributions,
 one per input feature: base value + sum(contributions) = model output.
 A positive contribution pushes the customer towards churn, a negative one away.
 
-The model sees one-hot columns (e.g. three Contract columns). Because SHAP
-values add up, we sum the columns that came from the same original feature to
-report one contribution per business attribute.
+The model sees one-hot columns (e.g. three Contract columns) plus two engineered
+columns (Add-on Count, New Customer). Because SHAP values add up, we sum the columns
+that came from the same attribute to report one contribution per attribute, and the
+engineered columns are counted in the group they are computed from (Services, Tenure).
 
 Some attributes are strongly related: the services a customer has set the monthly
 bill, and Total Charges is roughly tenure x monthly bill. (Monthly Charges itself
@@ -30,7 +31,7 @@ import pandas as pd
 import shap
 
 from . import config
-from .features import extract_inference_preprocessor, output_to_input_map
+from .features import add_domain_features, extract_inference_preprocessor, output_to_input_map
 from .metrics import get_score
 
 TREE_MODELS = {"Decision Tree", "Random Forest", "XGBoost"}
@@ -48,6 +49,8 @@ class ChurnExplainer:
         self.clf = pipe.named_steps["clf"]
         self.encoded_names = list(self.prep.get_feature_names_out())
         self.owner = output_to_input_map(self.prep.encoder)
+        # Attributes the classifier sees: the raw inputs plus the engineered columns.
+        self.attributes = [str(a) for a in dict.fromkeys(self.owner)]
         is_linear = risk_model.model_name == "Logistic Regression"
 
         if background_encoded is not None:
@@ -108,9 +111,9 @@ class ChurnExplainer:
         return self._positive_class(vals)
 
     def feature_shap(self, X: pd.DataFrame) -> pd.DataFrame:
-        """SHAP values summed back to the model's original attributes, shape (n_customers, 16)."""
+        """SHAP values summed back to the model's attributes (16 inputs + 2 engineered)."""
         enc = self.encoded_shap(X)
-        out = {f: enc[:, self.owner == f].sum(axis=1) for f in self.features}
+        out = {f: enc[:, self.owner == f].sum(axis=1) for f in self.attributes}
         return pd.DataFrame(out, index=X.index)
 
     @staticmethod
@@ -135,7 +138,8 @@ class ChurnExplainer:
             values = [describe_group(g, row.iloc[0]) for g in contrib.index]
         else:
             contrib = self.feature_shap(row).iloc[0]
-            values = [row.iloc[0][f] for f in contrib.index]
+            full = add_domain_features(row[self.features]).iloc[0]
+            values = [full[f] for f in contrib.index]
         table = pd.DataFrame({
             "feature": contrib.index,
             "value": values,

@@ -1,4 +1,4 @@
-"""Data cleaning, leakage guard, feature lists and the frozen train/test split."""
+"""Data cleaning, leakage guard, feature lists and the frozen 60/20/20 split."""
 import json
 
 import pandas as pd
@@ -15,17 +15,19 @@ def test_feature_lists_are_consistent():
     assert set(config.NUMERIC_FEATURES).isdisjoint(config.CATEGORICAL_FEATURES)
     assert config.FEATURES == config.NUMERIC_FEATURES + config.CATEGORICAL_FEATURES
     grouped = [c for cols in config.FEATURE_GROUPS.values() for c in cols]
-    assert sorted(grouped) == sorted(config.FEATURES), "every model attribute belongs to exactly one SHAP group"
+    assert sorted(grouped) == sorted(config.FEATURES + config.ENGINEERED_FEATURES), \
+        "every model attribute (input or engineered) belongs to exactly one SHAP group"
+    assert set(config.INTERNET_ADDONS) <= set(config.SERVICE_FEATURES)
+
+
+def test_dataset_checksum_matches_the_data_readme():
+    readme = (config.DATA_DIR / "README.md").read_text(encoding="utf-8")
+    assert f"`{config.DATASET_SHA256}`" in readme
 
 
 def test_model_does_not_use_demographics_or_the_monthly_bill():
     for col in ["Gender", "Senior Citizen", "Monthly Charges"]:
         assert col in config.ALL_FEATURES and col not in config.FEATURES
-
-
-def test_service_prices_refer_to_real_levels():
-    for (col, level), price in config.SERVICE_PRICES.items():
-        assert col in config.SERVICE_FEATURES and price > 0 and isinstance(level, str)
 
 
 def test_no_leakage_or_id_columns_are_predictors():
@@ -75,13 +77,15 @@ def test_raw_file_cleans_without_missing_values(raw_data):
     assert 0.26 < df[config.TARGET].mean() < 0.27
 
 
-def test_saved_split_is_disjoint_stratified_80_20(raw_data):
+def test_saved_split_is_disjoint_stratified_60_20_20(raw_data):
     if not config.SPLIT_INDEX_PATH.exists():
         pytest.skip("split missing; run scripts/02_baseline_and_freeze.py")
     idx = json.loads(config.SPLIT_INDEX_PATH.read_text(encoding="utf-8"))
-    train, test = set(idx["train_index"]), set(idx["test_index"])
-    assert train.isdisjoint(test) and len(train) + len(test) == 7043
+    train, val, test = (set(idx[k]) for k in ("train_index", "val_index", "test_index"))
+    assert train.isdisjoint(val) and train.isdisjoint(test) and val.isdisjoint(test)
+    assert len(train) + len(val) + len(test) == 7043
     assert abs(len(test) / 7043 - config.TEST_SIZE) < 0.001
-    X_train, _, y_train, y_test = load_split()
+    assert abs(len(val) / 7043 - config.VAL_SIZE) < 0.001
+    X_train, X_val, X_test, y_train, y_val, y_test = load_split()
     assert list(X_train.columns) == config.ALL_FEATURES
-    assert abs(y_train.mean() - y_test.mean()) < 0.005
+    assert max(y_train.mean(), y_val.mean(), y_test.mean()) - min(y_train.mean(), y_val.mean(), y_test.mean()) < 0.005

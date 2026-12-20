@@ -2,15 +2,15 @@
 The deployable model object used by the report, the SHAP stage and the Streamlit demo.
 
 ChurnRiskModel bundles:
-  * pipeline     - the selected pipeline refitted on the full training set
-  * calibrator   - a one-feature logistic regression (Platt scaling) that turns
-                   the pipeline's raw score into a probability. It is fitted on
-                   out-of-fold training scores, so it never sees its own fit.
-                   SMOTE and class weights inflate raw probabilities; this step
-                   maps them back to realistic churn rates.
-  * thresholds   - 'high' is the score where precision on out-of-fold training
-                   predictions reaches the frozen floor (70%); 'medium' is the
-                   average churn rate. Both are frozen before the test set is used.
+  * pipeline     - the selected pipeline fitted on the training split (60%)
+  * calibrator   - a one-feature logistic regression (Platt scaling) that turns the
+                   pipeline's raw score into a probability. It is fitted on the
+                   VALIDATION split (20%), which the pipeline never saw. Class weights
+                   and SVM margins are not probabilities; this step maps them to
+                   realistic churn rates.
+  * thresholds   - 'high' is the F1-optimal probability on the validation split (the
+                   model's churn / no-churn decision); 'medium' is the average churn
+                   rate. Both are fixed before the test set is used.
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def _to_logit_space(raw: np.ndarray, is_probability: bool) -> np.ndarray:
 
 def fit_calibrator(oof_raw: np.ndarray, y: np.ndarray, is_probability: bool) -> LogisticRegression:
     """
-    Platt scaling fitted on out-of-fold scores.
+    Platt scaling fitted on held-out (validation) scores.
 
     The slope must be positive: a higher raw score has to mean a higher churn
     probability, otherwise the calibrator would reverse the ranking.
@@ -51,15 +51,14 @@ def fit_calibrator(oof_raw: np.ndarray, y: np.ndarray, is_probability: bool) -> 
 
 @dataclass
 class ChurnRiskModel:
-    name: str                       # e.g. "XGBoost | SMOTENC"
+    name: str                       # e.g. "XGBoost | Class weights"
     model_name: str                 # e.g. "XGBoost"
-    strategy: str                   # none / smote / class_weight
-    pipeline: object                # fitted imblearn Pipeline
+    strategy: str                   # none / class_weight
+    pipeline: object                # fitted scikit-learn Pipeline
     calibrator: LogisticRegression  # fitted Platt scaler
     is_probability: bool            # True if the pipeline has predict_proba
-    threshold_high: float           # calibrated probability for "High risk"
-    threshold_medium: float         # calibrated probability for "Medium risk"
-    precision_floor: float
+    threshold_high: float           # calibrated probability for "High risk" (F1-optimal on validation)
+    threshold_medium: float         # calibrated probability for "Medium risk" (average churn rate)
     params: dict = field(default_factory=dict)
     feature_options: dict = field(default_factory=dict)  # categories / ranges for the demo form
     features: list = field(default_factory=lambda: list(config.FEATURES))  # columns the model uses
@@ -87,7 +86,7 @@ class ChurnRiskModel:
         return self.calibrate_raw(self.raw_score(X))
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
-        """1 = flag for the retention team (probability at or above the high-risk threshold)."""
+        """1 = predicted churner (probability at or above the decision threshold)."""
         return (self.predict_proba(X) >= self.threshold_high).astype(int)
 
     def risk_label(self, p: float) -> str:

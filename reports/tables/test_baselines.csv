@@ -1,0 +1,4 @@
+model,pr_auc,roc_auc
+Dummy (stratified),0.2723402566824383,0.5162533260998735
+Logistic Regression benchmark (untuned),0.6614304589441572,0.8528223410576351
+Final model: Random Forest | Class weights,0.665771605745171,0.8537006897620708

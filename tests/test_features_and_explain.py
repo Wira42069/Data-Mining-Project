@@ -4,8 +4,8 @@ import pandas as pd
 import pytest
 
 from src import config
-from src.features import (build_cat_encoder, build_numeric_scaler, build_preprocessor,
-                          extract_inference_preprocessor, output_feature_names, output_to_input_map)
+from src.features import (add_domain_features, build_preprocessor, extract_inference_preprocessor,
+                          output_feature_names, output_to_input_map)
 from src.models import MODEL_NAMES, STRATEGIES, build_dummy, build_lr_benchmark, build_pipeline, supports
 from src.profiles import profiles_frame
 
@@ -22,18 +22,28 @@ def _toy_frame(n=60, seed=0):
     return pd.DataFrame(data)[config.ALL_FEATURES], pd.Series(y)
 
 
+def test_domain_features_are_computed_per_row():
+    X = profiles_frame()
+    out = add_domain_features(X)
+    # Profile A: 3 months, streaming TV only. Profile B: 60 months, security + backup + tech support.
+    assert out["Add-on Count"].tolist() == [1.0, 3.0]
+    assert out["New Customer"].tolist() == [1.0, 0.0]
+    assert list(X.columns) == config.ALL_FEATURES, "the input frame is not modified"
+
+
 def test_output_map_covers_every_encoded_column():
     X, _ = _toy_frame()
-    prep = build_preprocessor().fit(X)
+    prep = build_preprocessor().fit(add_domain_features(X))
     owner = output_to_input_map(prep)
-    assert len(owner) == len(output_feature_names(prep)) == prep.transform(X).shape[1]
-    assert set(owner) == set(config.FEATURES)          # the extra 3 attributes are dropped
+    assert len(owner) == len(output_feature_names(prep)) == prep.transform(add_domain_features(X)).shape[1]
+    # The 3 unused attributes are dropped; the 2 engineered ones are added.
+    assert set(owner) == set(config.FEATURES + config.ENGINEERED_FEATURES)
     # Binary columns are dropped to one dummy; the three-level column keeps three.
     assert (owner == "Contract").sum() == 3 and (owner == "Partner").sum() == 1
 
 
 def test_output_map_follows_a_custom_column_list():
-    """Stages 06/07 add or remove attributes; the map must follow them."""
+    """Stage 06 adds attributes; the map must follow them."""
     numeric = ["Tenure Months", "Monthly Charges"]
     categorical = config.CATEGORICAL_FEATURES + ["Gender"]
     X, _ = _toy_frame()
@@ -43,20 +53,13 @@ def test_output_map_follows_a_custom_column_list():
     assert "Total Charges" not in owner and "Gender" in owner and owner[1] == "Monthly Charges"
 
 
-def test_output_map_handles_passthrough_numerics():
-    X, _ = _toy_frame()
-    enc = build_cat_encoder().fit(build_numeric_scaler().fit_transform(X))
-    owner = output_to_input_map(enc)
-    assert list(owner[:2]) == config.NUMERIC_FEATURES and len(owner) == len(enc.get_feature_names_out())
-
-
-def test_numerics_are_scaled_before_smotenc():
+def test_pipeline_steps_and_scaling():
     X, y = _toy_frame()
-    pipe = build_pipeline("Logistic Regression", "smote")
-    assert [name for name, _ in pipe.steps] == ["scale_num", "smote", "prep", "clf"]
-    scaled = pipe.named_steps["scale_num"].fit_transform(X)
-    assert list(scaled.columns) == config.FEATURES
-    np.testing.assert_allclose(scaled[config.NUMERIC_FEATURES].std(ddof=0), 1, atol=1e-9)
+    pipe = build_pipeline("Logistic Regression", "none").fit(X, y)
+    assert [name for name, _ in pipe.steps] == ["features", "prep", "clf"]
+    enc = extract_inference_preprocessor(pipe).transform(X)
+    n_num = len(config.MODEL_NUMERIC_FEATURES)
+    np.testing.assert_allclose(enc[:, :n_num].std(axis=0), 1, atol=1e-9)
 
 
 @pytest.mark.parametrize("model_name", MODEL_NAMES)
@@ -71,12 +74,15 @@ def test_every_variant_fits_and_scores_the_toy_data(model_name):
         pipe.fit(X, y)
         prep = extract_inference_preprocessor(pipe)
         assert prep.transform(X[config.FEATURES]).shape[0] == len(X)
-        assert "smote" not in [type(s).__name__.lower() for s in prep.steps]
+
+
+def test_eleven_variants():
+    assert sum(supports(m, s) for m in MODEL_NAMES for s in STRATEGIES) == 11
 
 
 def test_baselines_use_the_same_preprocessing():
     for pipe in (build_dummy(), build_lr_benchmark()):
-        assert [name for name, _ in pipe.steps] == ["scale_num", "prep", "clf"]
+        assert [name for name, _ in pipe.steps] == ["features", "prep", "clf"]
 
 
 def _raw_output(explainer, X):
@@ -111,6 +117,13 @@ def test_group_shap_from_features_matches_group_shap(explainer):
     X = profiles_frame()
     np.testing.assert_allclose(explainer.group_shap_from_features(explainer.feature_shap(X)),
                                explainer.group_shap(X))
+
+
+def test_feature_shap_includes_engineered_columns(explainer):
+    feat = explainer.feature_shap(profiles_frame())
+    assert set(config.ENGINEERED_FEATURES) <= set(feat.columns)
+    table = explainer.explain_one(profiles_frame().iloc[[0]], top_k=20, grouped=False)
+    assert set(config.ENGINEERED_FEATURES) <= set(table["feature"])
 
 
 def test_explain_one_ranks_by_absolute_effect(explainer):

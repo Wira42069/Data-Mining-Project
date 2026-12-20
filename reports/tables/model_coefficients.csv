@@ -1,38 +1,40 @@
-encoded_feature,attribute,coefficient,odds_ratio,kind
-Dependents_Yes,Dependents,-1.5580198492927164,0.2105525845342691,log-odds coefficient (numerics per 1 SD)
-Contract_Two year,Contract,-1.219830472486805,0.2952802208026679,log-odds coefficient (numerics per 1 SD)
-Tenure Months,Tenure Months,-1.1038953036142656,0.3315769718782287,log-odds coefficient (numerics per 1 SD)
-Device Protection_No internet service,Device Protection,-0.8245132062319662,0.4384483744605146,log-odds coefficient (numerics per 1 SD)
-Contract_One year,Contract,-0.6937662735900801,0.499690549284207,log-odds coefficient (numerics per 1 SD)
-Streaming Movies_No internet service,Streaming Movies,-0.6040655703339086,0.5465849332629761,log-odds coefficient (numerics per 1 SD)
-Internet Service_DSL,Internet Service,-0.5426103152933938,0.5812290793215502,log-odds coefficient (numerics per 1 SD)
-Online Security_Yes,Online Security,-0.3763650185537046,0.6863517561871066,log-odds coefficient (numerics per 1 SD)
-Tech Support_Yes,Tech Support,-0.3451646561739604,0.7081037502140634,log-odds coefficient (numerics per 1 SD)
-Total Charges,Total Charges,0.339015291019788,1.4035648069858768,log-odds coefficient (numerics per 1 SD)
-Payment Method_Electronic check,Payment Method,0.32889732562048973,1.3894351888677408,log-odds coefficient (numerics per 1 SD)
-Paperless Billing_Yes,Paperless Billing,0.3259571536416606,1.3853560101411029,log-odds coefficient (numerics per 1 SD)
-Multiple Lines_No,Multiple Lines,-0.3142746513224825,0.7303184176924683,log-odds coefficient (numerics per 1 SD)
-Partner_Yes,Partner,0.2295651335428372,1.2580528059911171,log-odds coefficient (numerics per 1 SD)
-Internet Service_Fiber optic,Internet Service,0.22742922581503755,1.2553685889212847,log-odds coefficient (numerics per 1 SD)
-Phone Service_Yes,Phone Service,-0.2205347332740185,0.8020897791737162,log-odds coefficient (numerics per 1 SD)
-Streaming TV_No,Streaming TV,-0.21939672544970007,0.8030030831932163,log-odds coefficient (numerics per 1 SD)
-Internet Service_No,Internet Service,-0.2157102014143936,0.805968836661727,log-odds coefficient (numerics per 1 SD)
-Streaming Movies_No,Streaming Movies,-0.19333312874429373,0.8242073612376355,log-odds coefficient (numerics per 1 SD)
-Online Backup_Yes,Online Backup,-0.11831038005318668,0.8884202618887241,log-odds coefficient (numerics per 1 SD)
-Payment Method_Credit card (automatic),Payment Method,-0.06544074238957859,0.9366545490255114,log-odds coefficient (numerics per 1 SD)
-Payment Method_Bank transfer (automatic),Payment Method,-0.02138252635536888,0.9788444591414996,log-odds coefficient (numerics per 1 SD)
-Tech Support_No internet service,Tech Support,-0.020679286755736815,0.97953306342557,log-odds coefficient (numerics per 1 SD)
-Device Protection_Yes,Device Protection,-0.01758436490161368,0.982569337802775,log-odds coefficient (numerics per 1 SD)
-Streaming TV_No internet service,Streaming TV,-0.006595848583869532,0.9934258562785209,log-odds coefficient (numerics per 1 SD)
-Online Backup_No internet service,Online Backup,-0.0013950950953064557,0.9986058775974704,log-odds coefficient (numerics per 1 SD)
-Online Security_No internet service,Online Security,-0.0001649823172615516,0.9998350312915726,log-odds coefficient (numerics per 1 SD)
-Online Backup_No,Online Backup,6.469524024294391e-05,1.0000646973330252,log-odds coefficient (numerics per 1 SD)
-Contract_Month-to-month,Contract,6.0001182761571986e-05,1.0000600029828686,log-odds coefficient (numerics per 1 SD)
-Tech Support_No,Tech Support,1.5354301963092743e-05,1.000015354419841,log-odds coefficient (numerics per 1 SD)
-Multiple Lines_No phone service,Multiple Lines,0.0,1.0,log-odds coefficient (numerics per 1 SD)
-Multiple Lines_Yes,Multiple Lines,0.0,1.0,log-odds coefficient (numerics per 1 SD)
-Online Security_No,Online Security,0.0,1.0,log-odds coefficient (numerics per 1 SD)
-Device Protection_No,Device Protection,0.0,1.0,log-odds coefficient (numerics per 1 SD)
-Streaming TV_Yes,Streaming TV,0.0,1.0,log-odds coefficient (numerics per 1 SD)
-Streaming Movies_Yes,Streaming Movies,0.0,1.0,log-odds coefficient (numerics per 1 SD)
-Payment Method_Mailed check,Payment Method,0.0,1.0,log-odds coefficient (numerics per 1 SD)
+encoded_feature,attribute,importance,kind
+Contract_Month-to-month,Contract,0.24655602596919354,impurity importance
+Tenure Months,Tenure Months,0.10259823119567163,impurity importance
+Online Security_No,Online Security,0.09762989277167562,impurity importance
+Contract_Two year,Contract,0.07517933642994926,impurity importance
+Dependents_Yes,Dependents,0.07237273209644016,impurity importance
+Internet Service_Fiber optic,Internet Service,0.06481091149495498,impurity importance
+Total Charges,Total Charges,0.06454343784785317,impurity importance
+Tech Support_No,Tech Support,0.05531471103385532,impurity importance
+Contract_One year,Contract,0.025628125955866502,impurity importance
+Payment Method_Electronic check,Payment Method,0.02471192414944644,impurity importance
+New Customer,New Customer,0.02065679645883329,impurity importance
+Internet Service_DSL,Internet Service,0.01921328882654892,impurity importance
+Online Backup_No,Online Backup,0.010082283659724514,impurity importance
+Add-on Count,Add-on Count,0.009595305704128577,impurity importance
+Paperless Billing_Yes,Paperless Billing,0.007614543490816406,impurity importance
+Streaming TV_Yes,Streaming TV,0.007572972345685621,impurity importance
+Online Security_Yes,Online Security,0.007279750442140402,impurity importance
+Streaming Movies_Yes,Streaming Movies,0.006447857688553397,impurity importance
+Streaming TV_No,Streaming TV,0.005915916658083089,impurity importance
+Multiple Lines_No,Multiple Lines,0.005866725023395665,impurity importance
+Tech Support_Yes,Tech Support,0.0055203436221838474,impurity importance
+Tech Support_No internet service,Tech Support,0.005506708188069448,impurity importance
+Internet Service_No,Internet Service,0.0050562788630716575,impurity importance
+Partner_Yes,Partner,0.004985618835512191,impurity importance
+Streaming Movies_No internet service,Streaming Movies,0.004873431922279553,impurity importance
+Multiple Lines_Yes,Multiple Lines,0.004780711280944392,impurity importance
+Streaming Movies_No,Streaming Movies,0.004544561138924024,impurity importance
+Online Security_No internet service,Online Security,0.0043997257017689044,impurity importance
+Online Backup_Yes,Online Backup,0.004392398624963327,impurity importance
+Online Backup_No internet service,Online Backup,0.003551333361487499,impurity importance
+Device Protection_No,Device Protection,0.0032706744487482767,impurity importance
+Streaming TV_No internet service,Streaming TV,0.0031063004608575724,impurity importance
+Device Protection_No internet service,Device Protection,0.0028466782544546193,impurity importance
+Phone Service_Yes,Phone Service,0.0025915878487652783,impurity importance
+Multiple Lines_No phone service,Multiple Lines,0.0024133798189959607,impurity importance
+Device Protection_Yes,Device Protection,0.002221507545393951,impurity importance
+Payment Method_Bank transfer (automatic),Payment Method,0.0021985199571984684,impurity importance
+Payment Method_Credit card (automatic),Payment Method,0.0021633409461934996,impurity importance
+Payment Method_Mailed check,Payment Method,0.001986129937371079,impurity importance

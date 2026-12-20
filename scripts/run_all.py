@@ -1,12 +1,12 @@
 """
 Run the whole KDD pipeline in order.
 
-    python scripts/run_all.py                      # every stage (about 3.5 hours with CHURN_N_JOBS=1)
+    python scripts/run_all.py                      # every stage (about 20-40 minutes with CHURN_N_JOBS=1)
     python scripts/run_all.py --from 4             # resume from stage 04
     python scripts/run_all.py --refreeze --fresh   # full clean re-run (resets the frozen criteria)
 
-Stage 02 freezes the success criteria; if they already exist it keeps them unless
---refreeze is passed. Stages 03 and 07 reuse cached results whose settings still
+Stage 02 freezes the evaluation protocol; if they already exist it keeps them unless
+--refreeze is passed. Stage 03 reuses cached results whose settings still
 match; --fresh re-computes them.
 """
 import argparse
@@ -20,25 +20,23 @@ SCRIPTS = Path(__file__).resolve().parent
 STAGES = [
     ("00", "00_download_data.py", "Get the dataset"),
     ("01", "01_explore_data.py", "Selection and data understanding"),
-    ("02", "02_baseline_and_freeze.py", "Split, baselines, freeze criteria"),
-    ("03", "03_compare_models.py", "Tune and compare 17 model variants (slow)"),
-    ("04", "04_select_and_test.py", "Select, calibrate, evaluate on the test set"),
+    ("02", "02_baseline_and_freeze.py", "60/20/20 split, baselines, freeze protocol"),
+    ("03", "03_compare_models.py", "Tune and compare 11 model variants"),
+    ("04", "04_select_and_test.py", "Select, calibrate on validation, test once"),
     ("05", "05_explain_model.py", "SHAP interpretation"),
     ("06", "06_sensitive_feature_check.py", "Gender / Senior Citizen sensitivity check"),
-    ("07", "07_robustness_checks.py", "Robustness checks: nested CV, search budget, attribute checks (slow)"),
 ]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the churn KDD pipeline.")
     parser.add_argument("--from", dest="start", type=int, default=0, help="first stage number to run")
-    parser.add_argument("--refreeze", action="store_true", help="stage 02: overwrite the frozen criteria")
-    parser.add_argument("--fresh", action="store_true", help="stages 03 and 07: ignore cached results")
+    parser.add_argument("--refreeze", action="store_true", help="stage 02: overwrite the frozen protocol")
+    parser.add_argument("--fresh", action="store_true", help="stage 03: ignore cached results")
     args = parser.parse_args()
 
     extra = {"02": ["--refreeze"] if args.refreeze else [],
-             "03": ["--fresh"] if args.fresh else [],
-             "07": ["--fresh"] if args.fresh else []}
+             "03": ["--fresh"] if args.fresh else []}
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     for number, script, title in STAGES:
         if int(number) < args.start:

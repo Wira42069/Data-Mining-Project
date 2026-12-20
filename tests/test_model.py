@@ -13,7 +13,6 @@ from src.profiles import profiles_frame
 def test_model_metadata(model):
     assert model.model_name in MODEL_NAMES
     assert model.features == config.FEATURES
-    assert model.precision_floor == config.PRECISION_FLOOR
     assert 0 < model.threshold_medium < model.threshold_high < 1
     assert model.calibrator_params["slope"] > 0
 
@@ -65,3 +64,5 @@ def test_saved_test_results_match_the_model(model):
     assert results["selected_variant"] == model.name
     assert results["n_features"] == len(config.FEATURES)
     assert results["threshold_high"] == pytest.approx(model.threshold_high)
+    sizes = results["split_sizes"]
+    assert sizes["train"] + sizes["validation"] + sizes["test"] == 7043

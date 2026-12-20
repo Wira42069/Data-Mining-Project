@@ -7,19 +7,19 @@ Local view  : why two HYPOTHETICAL customers get a high or low risk score.
               (We do not show real rows from the dataset - proposal section 3.)
 
 Collinearity: Monthly Charges is almost exactly the sum of the prices of the services a
-customer has (checked here on the training set), so the model leaves it out and uses the
-services themselves (decision log #22). Total Charges is still roughly tenure x monthly
-bill, so related attributes can offset each other. Explanations are therefore summed per
-attribute group (config.FEATURE_GROUPS), which is exact because SHAP values are additive.
+customer has (checked here on the training split), so the model leaves it out and uses the
+services themselves. Total Charges is still roughly tenure x monthly bill, so related
+attributes can offset each other. Explanations are therefore summed per attribute group
+(config.FEATURE_GROUPS), which is exact because SHAP values are additive. The engineered
+columns count in their own group (Add-on Count -> Services, New Customer -> Tenure).
 The per-attribute table is still saved.
 
 SHAP shows how attributes move the model's score, not what causes churn.
 
-Input : models/final_model.joblib, models/train_test_split.json
+Input : models/final_model.joblib, models/train_val_test_split.json
 Output: models/shap_background.npz (SHAP reference rows for the demo)
         reports/tables/shap_group_importance.csv, shap_by_segment.csv,
         shap_example_profiles.csv, shap_feature_importance.csv, shap_collinearity.json
-        (includes the service prices behind the demo's monthly-bill estimate)
         reports/figures/shap_importance.png, shap_by_segment.png,
         shap_dependence_tenure.png, shap_example_profiles.png
 """
@@ -42,6 +42,14 @@ EXAMPLE_PROFILES = profiles_frame()
 
 TENURE_BINS = [0, 6, 12, 24, 48, 72]
 TENURE_LABELS = ["0-6 months", "7-12 months", "13-24 months", "25-48 months", "49-72 months"]
+
+# Service levels whose prices make up the monthly bill (for the collinearity check).
+SERVICE_LEVELS = [
+    ("Phone Service", "Yes"), ("Multiple Lines", "Yes"), ("Internet Service", "DSL"),
+    ("Internet Service", "Fiber optic"), ("Online Security", "Yes"), ("Online Backup", "Yes"),
+    ("Device Protection", "Yes"), ("Tech Support", "Yes"), ("Streaming TV", "Yes"),
+    ("Streaming Movies", "Yes"),
+]
 
 # (group, attribute that splits customers into segments) - shows the direction of each group's effect.
 SEGMENTS = [
@@ -71,7 +79,7 @@ def collinearity(X: pd.DataFrame) -> dict:
     How much of Monthly Charges the services explain (the reason it is left out of the
     model), the price of each service, and tenure vs total charges.
     """
-    keys = list(config.SERVICE_PRICES)
+    keys = SERVICE_LEVELS
     services = pd.DataFrame({f"{a} = {lvl}": (X[a] == lvl).astype(float) for a, lvl in keys}, index=X.index)
     reg = LinearRegression().fit(services, X["Monthly Charges"])
     resid = X["Monthly Charges"] - reg.predict(services)
@@ -88,7 +96,7 @@ def collinearity(X: pd.DataFrame) -> dict:
 def main() -> None:
     plots.apply_style()
     model = joblib.load(config.FINAL_MODEL_PATH)
-    X_train, X_test, _, _ = load_split()
+    X_train, _, X_test, _, _, _ = load_split()
     explainer = ChurnExplainer(model, X_train)
     print(f"Explaining {model.name} with {type(explainer.explainer).__name__} (unit: {explainer.unit})")
     # The demo (and Streamlit Cloud) loads this instead of the raw dataset.

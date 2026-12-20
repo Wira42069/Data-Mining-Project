@@ -2,49 +2,38 @@
 import pandas as pd
 import pytest
 
-from src.selection import select_variant
+from src.selection import select_from_frozen, select_variant
 
 
 def _table(rows):
-    return pd.DataFrame(rows, columns=["variant", "model", "recall_at_floor_mean", "roc_auc_mean", "pr_auc_mean"])
+    return pd.DataFrame(rows, columns=["variant", "model", "pr_auc_mean"])
 
 
-TARGETS = dict(roc_auc_target=0.85, pr_auc_target=0.66, margin=0.02)
+def test_highest_pr_auc_wins_outside_the_margin():
+    t = _table([("XGB", "XGBoost", 0.700), ("LR", "Logistic Regression", 0.690)])
+    chosen, ranked = select_variant(t, margin=0.005)
+    assert chosen["variant"] == "XGB" and ranked.set_index("variant").loc["XGB", "is_top"]
 
 
-def test_most_interpretable_within_the_margin_wins():
-    t = _table([("XGB", "XGBoost", 0.560, 0.86, 0.68), ("LR", "Logistic Regression", 0.545, 0.86, 0.67)])
-    chosen, ranked = select_variant(t, **TARGETS)
-    assert chosen["variant"] == "LR" and chosen["auc_targets_met"]
-    assert ranked.set_index("variant").loc["XGB", "is_top"]
+def test_near_tie_goes_to_the_most_interpretable_model():
+    t = _table([("XGB", "XGBoost", 0.693), ("LR", "Logistic Regression", 0.689), ("KNN", "KNN", 0.600)])
+    chosen, ranked = select_variant(t, margin=0.005)
+    assert chosen["variant"] == "LR"
+    r = ranked.set_index("variant")
+    assert r.loc["XGB", "is_top"] and r.loc["LR", "near_tie"] and not r.loc["KNN", "near_tie"]
 
 
-def test_outside_the_margin_the_top_score_wins():
-    t = _table([("XGB", "XGBoost", 0.600, 0.86, 0.68), ("LR", "Logistic Regression", 0.545, 0.86, 0.67)])
-    assert select_variant(t, **TARGETS)[0]["variant"] == "XGB"
+def test_within_the_same_model_the_higher_score_wins():
+    t = _table([("LR-a", "Logistic Regression", 0.689), ("LR-b", "Logistic Regression", 0.690)])
+    assert select_variant(t, margin=0.005)[0]["variant"] == "LR-b"
 
 
-def test_variants_missing_the_auc_targets_are_not_eligible():
-    t = _table([("KNN", "KNN", 0.650, 0.80, 0.60),                 # best recall, misses both targets
-                ("RF", "Random Forest", 0.560, 0.86, 0.67),
-                ("LR", "Logistic Regression", 0.500, 0.86, 0.67)])
-    chosen, ranked = select_variant(t, **TARGETS)
-    assert chosen["variant"] == "RF"
-    assert not ranked.set_index("variant").loc["KNN", "meets_auc_targets"]
-    assert not ranked.set_index("variant").loc["KNN", "within_margin_of_top"]
-
-
-def test_targets_are_compared_at_three_decimals():
-    t = _table([("LR", "Logistic Regression", 0.5, 0.8496, 0.6604)])
-    assert select_variant(t, **TARGETS)[0]["auc_targets_met"]
-
-
-def test_fallback_when_no_variant_meets_the_targets():
-    t = _table([("SVM", "SVM", 0.55, 0.80, 0.60), ("DT", "Decision Tree", 0.54, 0.79, 0.59)])
-    chosen, _ = select_variant(t, **TARGETS)
-    assert chosen["variant"] == "DT" and not chosen["auc_targets_met"]
+def test_select_from_frozen_reads_metric_and_margin():
+    t = _table([("XGB", "XGBoost", 0.693), ("LR", "Logistic Regression", 0.689)])
+    assert select_from_frozen(t, {"primary_metric": "pr_auc", "near_tie_margin": 0.005})[0]["variant"] == "LR"
+    assert select_from_frozen(t, {"primary_metric": "pr_auc", "near_tie_margin": 0.001})[0]["variant"] == "XGB"
 
 
 def test_empty_table_is_an_error():
     with pytest.raises(ValueError):
-        select_variant(_table([]), **TARGETS)
+        select_variant(_table([]))

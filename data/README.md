@@ -34,9 +34,13 @@ data/raw/Telco_customer_churn.xlsx
 To check that you have the same file as we used:
 
 ```bash
-certutil -hashfile dataaw\Telco_customer_churn.xlsx SHA256     # Windows
-sha256sum data/raw/Telco_customer_churn.xlsx                      # macOS/Linux: shasum -a 256
+# Windows
+certutil -hashfile data\raw\Telco_customer_churn.xlsx SHA256
+# Linux (on macOS: shasum -a 256)
+sha256sum data/raw/Telco_customer_churn.xlsx
 ```
+
+`scripts/00_download_data.py` makes the same check, for a new download and for a file that is already there.
 
 ## Columns
 
@@ -47,7 +51,7 @@ sha256sum data/raw/Telco_customer_churn.xlsx                      # macOS/Linux:
 | Demographics | Gender, Senior Citizen | No: left out of the model (no measurable gain); used for the EDA and the fairness check |
 | Services | Phone Service, Multiple Lines, Internet Service, Online Security, Online Backup, Device Protection, Tech Support, Streaming TV, Streaming Movies | Yes |
 | Account and billing | Tenure Months, Contract, Paperless Billing, Payment Method, Total Charges | Yes |
-| Account and billing | Monthly Charges | No: almost exactly the sum of the service prices; used for the EDA and the demo's bill estimate |
+| Account and billing | Monthly Charges | No: almost exactly the sum of the service prices (R² 0.999); used for the EDA only |
 | Churn outcome | Churn Label (target), Churn Value, Churn Score, CLTV, Churn Reason | No (target or leakage) |
 
 ## Known data-quality issues

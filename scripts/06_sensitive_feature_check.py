@@ -1,14 +1,13 @@
 """
 Stage 6 - Sensitivity check for the demographic attributes Gender and Senior Citizen.
 
-The proposal (section 3, data quality) asks whether these attributes should be used
-and whether performance differs across these groups. The final model does NOT use
-them (decision log #22). Two checks:
+Should these attributes be used, and does performance differ across these groups?
+The final model does NOT use them. Two checks:
 
-  1. Reverse ablation (training set, cross-validation only): re-run the selected
+  1. Reverse ablation (training split, cross-validation only): re-run the selected
      variant with the same settings and folds, with Gender added, with Senior
-     Citizen added, and with both added. If adding them barely changes the main
-     metric, leaving them out costs nothing.
+     Citizen added, and with both added. If adding them barely changes PR-AUC,
+     leaving them out costs nothing.
   2. Subgroup results on the test set come from stage 04
      (reports/tables/test_subgroups.csv and test_subgroup_tests.csv) and are
      summarised here.
@@ -38,12 +37,9 @@ def main() -> None:
         results = json.load(f)
     with open(config.BEST_PARAMS_PATH, encoding="utf-8") as f:
         spec = json.load(f)[results["selected_variant"]]
-    with open(config.FROZEN_CRITERIA_PATH, encoding="utf-8") as f:
-        floor = json.load(f)["precision_floor"]
-
-    X_train, _, y_train, _ = load_split()
+    X_train, _, _, y_train, _, _ = load_split()
     spw = float((y_train == 0).sum() / (y_train == 1).sum())
-    scorers = {k: v for k, v in build_scorers(floor).items() if k in ("recall_at_floor", "pr_auc", "roc_auc")}
+    scorers = {k: v for k, v in build_scorers().items() if k in ("pr_auc", "roc_auc")}
 
     n = len(config.FEATURES)
     settings = {
@@ -60,7 +56,7 @@ def main() -> None:
         cols = config.NUMERIC_FEATURES + categorical
         out = with_retry(lambda j: cross_validate(pipe, X_train[cols], y_train, cv=cv_splitter(),
                                                   scoring=scorers, n_jobs=j), label)
-        folds = out["test_recall_at_floor"]
+        folds = out["test_pr_auc"]
         if base_folds is None:
             base_folds = folds
         row = {"setting": label, "attributes": len(cols)}
@@ -71,8 +67,7 @@ def main() -> None:
         row["paired_diff_vs_final_mean"] = float(diff.mean())
         row["paired_diff_vs_final_std"] = float(diff.std(ddof=1)) if np.any(diff) else 0.0
         rows.append(row)
-        print(f"{label:<32} recall@floor {row['recall_at_floor_mean']:.3f} | "
-              f"PR-AUC {row['pr_auc_mean']:.3f} | ROC-AUC {row['roc_auc_mean']:.3f} | "
+        print(f"{label:<32} PR-AUC {row['pr_auc_mean']:.3f} | ROC-AUC {row['roc_auc_mean']:.3f} | "
               f"paired diff {row['paired_diff_vs_final_mean']:+.3f}", flush=True)
     release_workers()
     table = pd.DataFrame(rows)

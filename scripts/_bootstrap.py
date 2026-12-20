@@ -3,7 +3,7 @@
 It also limits the number of threads of the numeric libraries (OpenMP / BLAS) to one per
 process unless set otherwise: parallel work comes from CHURN_N_JOBS worker processes, and
 extra threads inside each process cost memory (on a low-memory laptop the k-nearest-
-neighbour search inside SMOTENC/KNN failed with MemoryError without this).
+neighbour search inside KNN failed with MemoryError without this).
 """
 import os
 import sys

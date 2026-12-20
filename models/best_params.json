@@ -3,38 +3,21 @@
     "model": "Logistic Regression",
     "strategy": "none",
     "params": {
-      "C": 0.21568228019263963,
-      "penalty": "l1"
-    }
-  },
-  "Logistic Regression | SMOTENC": {
-    "model": "Logistic Regression",
-    "strategy": "smote",
-    "params": {
-      "C": 0.14445251022763064,
-      "penalty": "l1"
+      "C": 0.37253938395788866,
+      "penalty": "l2"
     }
   },
   "Logistic Regression | Class weights": {
     "model": "Logistic Regression",
     "strategy": "class_weight",
     "params": {
-      "C": 0.4206039057901998,
-      "penalty": "l1"
+      "C": 0.37253938395788866,
+      "penalty": "l2"
     }
   },
   "Decision Tree | Original data": {
     "model": "Decision Tree",
     "strategy": "none",
-    "params": {
-      "criterion": "entropy",
-      "max_depth": 6,
-      "min_samples_leaf": 89
-    }
-  },
-  "Decision Tree | SMOTENC": {
-    "model": "Decision Tree",
-    "strategy": "smote",
     "params": {
       "criterion": "entropy",
       "max_depth": 10,
@@ -45,9 +28,9 @@
     "model": "Decision Tree",
     "strategy": "class_weight",
     "params": {
-      "criterion": "gini",
-      "max_depth": 8,
-      "min_samples_leaf": 83
+      "criterion": "entropy",
+      "max_depth": 10,
+      "min_samples_leaf": 47
     }
   },
   "Random Forest | Original data": {
@@ -55,86 +38,47 @@
     "strategy": "none",
     "params": {
       "max_depth": 8,
-      "max_features": 0.3,
-      "min_samples_leaf": 17
-    }
-  },
-  "Random Forest | SMOTENC": {
-    "model": "Random Forest",
-    "strategy": "smote",
-    "params": {
-      "max_depth": 10,
-      "max_features": "sqrt",
-      "min_samples_leaf": 15
+      "max_features": 0.5,
+      "min_samples_leaf": 10
     }
   },
   "Random Forest | Class weights": {
     "model": "Random Forest",
     "strategy": "class_weight",
     "params": {
-      "max_depth": 8,
-      "max_features": 0.5,
-      "min_samples_leaf": 10
+      "max_depth": 10,
+      "max_features": 0.3,
+      "min_samples_leaf": 22
     }
   },
   "SVM | Original data": {
     "model": "SVM",
     "strategy": "none",
     "params": {
-      "C": 5.456725485601478,
-      "gamma": 0.020914981329035603
-    }
-  },
-  "SVM | SMOTENC": {
-    "model": "SVM",
-    "strategy": "smote",
-    "params": {
-      "C": 0.5342937261279778,
-      "gamma": 0.007476312062252299
+      "C": 2.69264691008618,
+      "gamma": 0.0032476735706274485
     }
   },
   "SVM | Class weights": {
     "model": "SVM",
     "strategy": "class_weight",
     "params": {
-      "C": 1.5375920235481764,
-      "gamma": 0.0035856126103453977
+      "C": 2.69264691008618,
+      "gamma": 0.0032476735706274485
     }
   },
   "KNN | Original data": {
     "model": "KNN",
     "strategy": "none",
     "params": {
-      "n_neighbors": 55,
-      "p": 2,
-      "weights": "uniform"
-    }
-  },
-  "KNN | SMOTENC": {
-    "model": "KNN",
-    "strategy": "smote",
-    "params": {
-      "n_neighbors": 135,
-      "p": 2,
+      "n_neighbors": 68,
+      "p": 1,
       "weights": "uniform"
     }
   },
   "XGBoost | Original data": {
     "model": "XGBoost",
     "strategy": "none",
-    "params": {
-      "colsample_bytree": 0.8842770071531545,
-      "learning_rate": 0.011598666415423729,
-      "max_depth": 5,
-      "min_child_weight": 5,
-      "n_estimators": 105,
-      "reg_lambda": 0.5499426480345608,
-      "subsample": 0.606182646611547
-    }
-  },
-  "XGBoost | SMOTENC": {
-    "model": "XGBoost",
-    "strategy": "smote",
     "params": {
       "colsample_bytree": 0.5610439773503366,
       "learning_rate": 0.03359658305322321,
