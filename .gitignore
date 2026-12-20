@@ -15,7 +15,7 @@ models/oof_scores.csv
 models/cv_cache/
 
 # Logs
-reports/*_log.txt
+reports/*_log*.txt
 
 # Office lock files
 ~$*
